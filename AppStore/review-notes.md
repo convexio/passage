@@ -4,7 +4,7 @@ Passage is a client for "passage" password stores (age-encrypted files in a git 
 
 To review without setup:
 1. On the welcome screen, tap "Try Demo Store".
-2. Passage creates a key for this device (Face ID/passcode prompt) and a sample store with five entries, encrypted to it.
+2. Passage creates a key for this device (Face ID/passcode prompt) and a sample store with 16 entries (passwords, one-time codes, a passkey), encrypted to it.
 3. Open an entry (e.g. social/mastodon) to see the password and a one-time code. Copy, edit and create entries.
 
 AutoFill: Settings ▸ General ▸ AutoFill & Passwords ▸ enable Passage, then open a login page (for example https://mail.example.com is in the demo store) in Safari.
