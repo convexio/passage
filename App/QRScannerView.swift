@@ -17,6 +17,10 @@ struct QRScannerView: View {
                     Scanner { text in
                         if accept(text) {
                             dismiss()
+                        } else if text.lowercased().hasPrefix("fido:/") {
+                            // A website's "use a phone" passkey code. iOS runs that exchange
+                            // itself and then hands the request to Passage.
+                            hint = String(localized: "This is a passkey code. Scan it with the Camera app, then choose Passage to save or use the passkey.")
                         } else {
                             hint = String(localized: "That code isn't what Passage expects here.")
                         }
