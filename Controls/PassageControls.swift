@@ -13,7 +13,7 @@ struct PassageControls: WidgetBundle {
 /// Syncs in the background, without opening the app.
 struct SyncControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "de.nerdworks.passage.sync") {
+        StaticControlConfiguration(kind: "de.convexio.passage.sync") {
             ControlWidgetButton(action: SyncPasswordsIntent()) {
                 Label("Sync Passwords", systemImage: "arrow.triangle.2.circlepath")
             }
@@ -26,7 +26,7 @@ struct SyncControl: ControlWidget {
 /// Opens Passage with search focused.
 struct SearchControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "de.nerdworks.passage.search") {
+        StaticControlConfiguration(kind: "de.convexio.passage.search") {
             ControlWidgetButton(action: SearchPasswordsIntent()) {
                 Label("Search Passwords", systemImage: "key.viewfinder")
             }

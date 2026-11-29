@@ -1,0 +1,39 @@
+when:
+  - event: push
+    branch: main
+  - event: tag
+  - event: manual
+
+clone:
+  - name: git
+    image: docker.io/woodpeckerci/plugin-git:2.12.1@sha256:b8d2401997be68ec25d62bd753fe5d30236e029fe007a5e823177e0e485ae205
+    settings:
+      depth: 0
+      tags: true
+      lfs: false
+
+steps:
+  - name: mirror-github
+    image: docker.io/alpine/git:v2.49.1
+    environment:
+      GITHUB_MIRROR_TOKEN:
+        from_secret: github_mirror_token
+    commands:
+      - |
+        set -eu
+        if [ -z "${GITHUB_MIRROR_TOKEN:-}" ]; then
+          echo "github_mirror_token secret is not configured yet; skipping GitHub mirror push."
+          exit 0
+        fi
+        git remote add github https://github.com/convexio/passage.git
+        git -c 'credential.helper=!f() { [ "$1" = get ] && printf "username=x-access-token\npassword=%s\n" "$GITHUB_MIRROR_TOKEN"; }; f' \
+          push --prune github 'refs/heads/main:refs/heads/main' 'refs/tags/*:refs/tags/*'
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi

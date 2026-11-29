@@ -31,4 +31,4 @@ Settings ▸ General ▸ AutoFill & Passwords ▸ enable Passage. Passwords, one
 
 ## Contact
 
-Open an issue at <https://github.com/elohmeier/passage-app/issues>. Please never include passwords, keys or other secrets in an issue.
+Open an issue at <https://github.com/convexio/passage/issues>. Please never include passwords, keys or other secrets in an issue.
