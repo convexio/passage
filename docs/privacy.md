@@ -28,4 +28,4 @@ Nothing. Passage has no accounts, no analytics, no crash reporting, no advertisi
 
 ## Contact
 
-Questions: open an issue at <https://github.com/elohmeier/passage-app/issues>.
+Questions: open an issue at <https://github.com/convexio/passage/issues>.

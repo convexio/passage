@@ -9,6 +9,6 @@ Passage brings your [passage](https://github.com/FiloSottile/passage) password s
 - Keys in the Secure Enclave, unlocked with Face ID; YubiKeys and imported age keys work too
 - Post-quantum encryption by default, compatible with age 1.3
 - AutoFill for passwords, one-time codes and passkeys
-- Open source: [github.com/elohmeier/passage-app](https://github.com/elohmeier/passage-app)
+- Open source: [github.com/convexio/passage](https://github.com/convexio/passage)
 
 [Support](support/) · [Privacy Policy](privacy/)

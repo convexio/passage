@@ -46,10 +46,10 @@ password,age,passage,pass,git,encryption,passkey,totp,yubikey,2fa,otp,secure enc
 
 ## URLs
 
-- Support URL: https://elohmeier.github.io/passage-app/support/
-- Privacy Policy URL: https://elohmeier.github.io/passage-app/privacy/
+- Support URL: https://convexio.github.io/passage/support/
+- Privacy Policy URL: https://convexio.github.io/passage/privacy/
 
 ## App Privacy (nutrition label)
 
 Data Not Collected.
-- Marketing URL: https://elohmeier.github.io/passage-app/
+- Marketing URL: https://convexio.github.io/passage/

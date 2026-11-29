@@ -2,10 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AppIdentifierPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
 	<!-- Background refresh of the git store (fetch/merge/push only, nothing decrypted). -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>de.nerdworks.passage.refresh</string>
+		<string>de.convexio.passage.refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
