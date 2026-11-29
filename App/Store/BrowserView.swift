@@ -11,16 +11,22 @@ enum Route: Hashable {
     case decryptFile
 }
 
-/// The store: a split view on iPad (regular width), a navigation stack on iPhone.
+/// The store: a split view on macOS and iPad (regular width), a navigation stack on iPhone.
 struct BrowserView: View {
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     var body: some View {
-        if sizeClass == .regular {
+        #if os(macOS)
             SplitBrowserView()
-        } else {
-            StackBrowserView()
-        }
+        #else
+            if sizeClass == .regular {
+                SplitBrowserView()
+            } else {
+                StackBrowserView()
+            }
+        #endif
     }
 }
 
@@ -52,10 +58,10 @@ struct StackBrowserView: View {
             FolderView(folder: "", query: query)
             .navigationTitle(store.name)
             .searchable(text: $query, prompt: "Search \(store.snapshot.entries.count) Passwords")
-            .textInputAutocapitalization(.never)
+            .noAutocapitalization()
             .autocorrectionDisabled()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .automatic) {
                     Menu("More", systemImage: "ellipsis") {
                         Button("Keys", systemImage: "key") { path.append(Route.keys) }
                         Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { path.append(Route.decryptFile) }
@@ -193,7 +199,7 @@ struct FolderView: View {
         .navigationTitle(folder.isEmpty ? store.name : EntryPath(folder).name)
         .refreshable { await store.sync() }
         .toolbar {
-            ToolbarItem(placement: .bottomBar) {
+            ToolbarItem(placement: .primaryAction) {
                 Button("New Password", systemImage: "plus") { creating = .new(folder: folder) }
                     .disabled(store.needsSetup)
             }

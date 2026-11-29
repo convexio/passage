@@ -31,7 +31,7 @@ struct CloneView: View {
             Form {
                 Section("Repository") {
                     TextField("git@github.com:you/password-store.git", text: $remote)
-                        .keyboardType(.URL)
+                        .urlKeyboard()
                     TextField("Branch (optional)", text: $branch)
                     Button("Scan QR Code", systemImage: "qrcode.viewfinder") { scanning = true }
                 }
@@ -70,10 +70,11 @@ struct CloneView: View {
                     }
                 }
             }
-            .textInputAutocapitalization(.never)
+            .groupedFormStyle()
+            .noAutocapitalization()
             .autocorrectionDisabled()
             .navigationTitle("Clone Repository")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
@@ -84,6 +85,7 @@ struct CloneView: View {
                         .disabled(!canClone)
                 }
             }
+            .macSheetFrame(minWidth: 460, minHeight: 420)
             .interactiveDismissDisabled(cloning)
             .sheet(isPresented: $scanning) {
                 QRScannerView(title: "Scan Repository") { code in
@@ -105,7 +107,7 @@ struct CloneView: View {
                 Text("This is the first connection to \(key.host). Check that its \(key.algorithm) key fingerprint matches what the server's operator publishes:\n\n\(key.fingerprint)")
             }
             .task(id: isSSH) {
-                if isSSH { publicKey = try? store.deviceSSHKey().publicKeyLine(comment: "passage-ios") }
+                if isSSH { publicKey = try? store.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment) }
             }
         }
     }
@@ -118,14 +120,14 @@ struct CloneView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 HStack {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = publicKey }
+                    Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copyPlain(publicKey) }
                     Spacer()
                     ShareLink(item: publicKey)
                 }
                 .buttonStyle(.borderless)
                 if let repo = GitStoreConfig.gitHubRepository(trimmedRemote), let url = URL(string: "https://github.com/\(repo)/settings/keys/new") {
                     Button("Add as Deploy Key on GitHub", systemImage: "arrow.up.forward.app") {
-                        UIPasteboard.general.string = publicKey
+                        Pasteboard.copyPlain(publicKey)
                         openURL(url)
                     }
                 }

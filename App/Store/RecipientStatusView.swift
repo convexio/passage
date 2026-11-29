@@ -44,7 +44,7 @@ struct RecipientStatusSection: View {
                             .font(.caption.monospaced())
                             .textSelection(.enabled)
                         Spacer()
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command }
+                        Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copyPlain(command) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
                     }

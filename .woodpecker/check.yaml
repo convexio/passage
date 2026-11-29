@@ -28,6 +28,7 @@ steps:
     image: bash
     commands:
       - just build
+      - just build-mac
 
 concurrency:
   limit: 1

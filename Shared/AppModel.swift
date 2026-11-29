@@ -51,6 +51,9 @@ final class AppModel {
     private let defaults: UserDefaults
 
     private(set) var identities: [StoredIdentity] = []
+    /// Incremented whenever keys are explicitly locked (e.g. Cmd+L or screen lock), so open
+    /// entry views drop plaintext immediately.
+    private(set) var lockRevision = 0
     var errorMessage: String?
     /// Set by intents that open the app at a specific place.
     var pendingRoute: PendingRoute?
@@ -67,6 +70,18 @@ final class AppModel {
         }
     }
 
+    #if os(macOS)
+        /// Sets `NSWindow.sharingType = .none` so screen sharing and recordings can't capture secrets.
+        var hideFromScreenCapture: Bool {
+            didSet { defaults.set(hideFromScreenCapture, forKey: "hideFromScreenCapture") }
+        }
+
+        /// Shows a quick-search menu bar icon for copying passwords without switching windows.
+        var showMenuBarExtra: Bool {
+            didSet { defaults.set(showMenuBarExtra, forKey: "showMenuBarExtra") }
+        }
+    #endif
+
     var deviceIdentity: StoredIdentity? {
         identities.first { $0.kind == .secureEnclave || $0.kind == .simulator }
     }
@@ -77,6 +92,10 @@ final class AppModel {
         sessions = UnlockSessionManager(policy: option.policy)
         unlockOption = option
         clipboardSeconds = defaults.object(forKey: "clipboardSeconds") as? Int ?? 30
+        #if os(macOS)
+            hideFromScreenCapture = defaults.object(forKey: "hideFromScreenCapture") as? Bool ?? true
+            showMenuBarExtra = defaults.object(forKey: "showMenuBarExtra") as? Bool ?? true
+        #endif
         self.defaults = defaults
         reload()
     }
@@ -159,6 +178,7 @@ final class AppModel {
 
     func lock() {
         sessions.lock()
+        lockRevision += 1
     }
 
     @discardableResult

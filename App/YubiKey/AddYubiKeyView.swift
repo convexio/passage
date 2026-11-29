@@ -17,7 +17,11 @@ struct AddYubiKeyView: View {
                     Button(scanning ? "Reading…" : "Read YubiKey", systemImage: "wave.3.right") { Task { await scan() } }
                         .disabled(scanning)
                 } footer: {
-                    Text("Hold the YubiKey near the top of your iPhone, or plug it in. Passage reads the public keys in the PIV slots age-plugin-yubikey uses. The private keys stay on the YubiKey.")
+                    #if os(macOS)
+                        Text("Plug in your YubiKey, then click Read YubiKey. Passage reads the public keys in the PIV slots age-plugin-yubikey uses. The private keys stay on the YubiKey.")
+                    #else
+                        Text("Hold the YubiKey near the top of your iPhone, or plug it in. Passage reads the public keys in the PIV slots age-plugin-yubikey uses. The private keys stay on the YubiKey.")
+                    #endif
                 }
 
                 if let serial, !keys.isEmpty {
@@ -41,11 +45,13 @@ struct AddYubiKeyView: View {
                     Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                 }
             }
+            .groupedFormStyle()
             .navigationTitle("Add YubiKey")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
             }
+            .macSheetFrame(minWidth: 420, minHeight: 300)
         }
     }
 

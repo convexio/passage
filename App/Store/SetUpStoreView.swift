@@ -2,6 +2,10 @@ import KeyStore
 import PassStore
 import SwiftUI
 
+#if os(macOS)
+import AppKit
+#endif
+
 /// Offered at the top of an empty store (e.g. a new GitHub repository).
 struct SetUpStoreSection: View {
     @Environment(StoreModel.self) private var store
@@ -54,8 +58,9 @@ struct SetUpStoreView: View {
                     }
                 }
             }
+            .groupedFormStyle()
             .navigationTitle("New Store")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }.disabled(working)
@@ -63,6 +68,7 @@ struct SetUpStoreView: View {
                 ToolbarItem(placement: .confirmationAction) { nextButton }
             }
             .interactiveDismissDisabled(kit != nil)
+            .macSheetFrame(minWidth: 460, minHeight: 460)
         }
     }
 
@@ -72,7 +78,7 @@ struct SetUpStoreView: View {
         Group {
             Section {
                 Text("Entries will be encrypted to two keys:")
-                Label("This device's key, in the Secure Enclave", systemImage: "iphone")
+                Label("This device's key, in the Secure Enclave", systemImage: DeviceInfo.symbolName)
                 Label("A recovery key, shown once for you to keep", systemImage: "key.viewfinder")
             } footer: {
                 Text("If this device is lost, the recovery key is the only way to read the store. Use it on a computer with passage or age, or import it into Passage on a new device. Passage doesn't keep a copy.")
@@ -104,7 +110,7 @@ struct SetUpStoreView: View {
             .privacySensitive()
             Section {
                 Button("Copy", systemImage: "doc.on.doc") { SecurePasteboard.copy(kit.identity, expiresAfter: 120) }
-                Button("Save to Files…", systemImage: "folder") { exporting = true }
+                Button("Save to File…", systemImage: "folder") { exporting = true }
                 Button("Print…", systemImage: "printer") { print(kit) }
             }
             .fileExporter(
@@ -118,7 +124,7 @@ struct SetUpStoreView: View {
         Section {
             TextField("Last 6 characters", text: $confirmation)
                 .font(.body.monospaced())
-                .textInputAutocapitalization(.characters)
+                .characterAutocapitalization()
                 .autocorrectionDisabled()
         } header: {
             Text("Confirm You Saved It")
@@ -155,7 +161,7 @@ struct SetUpStoreView: View {
         working = true
         error = nil
         defer { working = false }
-        guard let device = model.deviceIdentity ?? model.createDeviceIdentity(name: UIDevice.current.name) else {
+        guard let device = model.deviceIdentity ?? model.createDeviceIdentity(name: DeviceInfo.name) else {
             error = model.errorMessage ?? "Couldn't create this device's key."
             return
         }
@@ -173,16 +179,32 @@ struct SetUpStoreView: View {
     }
 
     private func print(_ kit: RecoveryKit) {
-        let formatter = UISimpleTextPrintFormatter(
-            text: "Passage recovery key\n\n\(kit.file(store: store.name))\nKeep this page somewhere safe. Anyone with it can read the store.")
-        formatter.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        formatter.perPageContentInsets = UIEdgeInsets(top: 72, left: 72, bottom: 72, right: 72)
-        let info = UIPrintInfo.printInfo()
-        info.outputType = .grayscale
-        info.jobName = "Passage Recovery Key"
-        let controller = UIPrintInteractionController.shared
-        controller.printInfo = info
-        controller.printFormatter = formatter
-        controller.present(animated: true)
+        let text = "Passage recovery key\n\n\(kit.file(store: store.name))\nKeep this page somewhere safe. Anyone with it can read the store."
+        #if os(macOS)
+            let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+            info.topMargin = 72
+            info.bottomMargin = 72
+            info.leftMargin = 72
+            info.rightMargin = 72
+            let width = max(200, info.paperSize.width - info.leftMargin - info.rightMargin)
+            let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 0))
+            view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            view.string = text
+            view.sizeToFit()
+            let operation = NSPrintOperation(view: view, printInfo: info)
+            operation.jobTitle = "Passage Recovery Key"
+            operation.run()
+        #else
+            let formatter = UISimpleTextPrintFormatter(text: text)
+            formatter.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            formatter.perPageContentInsets = UIEdgeInsets(top: 72, left: 72, bottom: 72, right: 72)
+            let info = UIPrintInfo.printInfo()
+            info.outputType = .grayscale
+            info.jobName = "Passage Recovery Key"
+            let controller = UIPrintInteractionController.shared
+            controller.printInfo = info
+            controller.printFormatter = formatter
+            controller.present(animated: true)
+        #endif
     }
 }

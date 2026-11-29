@@ -76,7 +76,7 @@ struct EntryEditorView: View {
             Form {
                 Section {
                     TextField("folder/name", text: $path)
-                        .textInputAutocapitalization(.never)
+                        .noAutocapitalization()
                         .autocorrectionDisabled()
                 } header: {
                     Text("Name")
@@ -94,7 +94,7 @@ struct EntryEditorView: View {
                             }
                         }
                         .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
+                        .noAutocapitalization()
                         .autocorrectionDisabled()
                         Button(revealPassword ? "Hide" : "Show", systemImage: revealPassword ? "eye.slash" : "eye") { revealPassword.toggle() }
                             .labelStyle(.iconOnly)
@@ -106,17 +106,17 @@ struct EntryEditorView: View {
                 Section("Login") {
                     TextField("Username", text: $draft.username)
                         .textContentType(.username)
-                        .textInputAutocapitalization(.never)
+                        .noAutocapitalization()
                         .autocorrectionDisabled()
                     TextField("Website", text: $draft.url)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
+                        .urlKeyboard()
+                        .noAutocapitalization()
                         .autocorrectionDisabled()
                 }
 
                 Section {
                     TextField("otpauth://totp/…", text: Binding(get: { draft.otpURI ?? "" }, set: { draft.otpURI = $0.isEmpty ? nil : $0 }))
-                        .textInputAutocapitalization(.never)
+                        .noAutocapitalization()
                         .autocorrectionDisabled()
                         .font(.caption.monospaced())
                     Button("Scan QR Code", systemImage: "qrcode.viewfinder") { scanningOTP = true }
@@ -133,7 +133,7 @@ struct EntryEditorView: View {
                         VStack(alignment: .leading) {
                             TextField("Name", text: Binding(get: { field.key ?? "" }, set: { field.key = $0.isEmpty ? nil : $0 }))
                                 .font(.caption)
-                                .textInputAutocapitalization(.never)
+                                .noAutocapitalization()
                             TextField("Value", text: $field.value, axis: .vertical)
                         }
                     }
@@ -149,8 +149,9 @@ struct EntryEditorView: View {
                     Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                 }
             }
+            .groupedFormStyle()
             .navigationTitle(isNew ? "New Password" : "Edit")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
@@ -175,6 +176,7 @@ struct EntryEditorView: View {
                 recipients = await store.recipients(for: EntryPath(trimmedPath))
             }
             .interactiveDismissDisabled(saving)
+            .macSheetFrame(minWidth: 480, minHeight: 520)
         }
     }
 
@@ -271,8 +273,9 @@ struct GeneratorView: View {
                     }
                 }
             }
+            .groupedFormStyle()
             .navigationTitle("Generate")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -287,7 +290,11 @@ struct GeneratorView: View {
             .onChange(of: phrase) { regenerate() }
             .onChange(of: passphrase) { regenerate() }
         }
-        .presentationDetents([.medium, .large])
+        #if os(iOS)
+            .presentationDetents([.medium, .large])
+        #else
+            .macSheetFrame(minWidth: 400, minHeight: 380)
+        #endif
     }
 
     private func regenerate() {

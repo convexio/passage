@@ -4,6 +4,10 @@ import PassStore
 import SwiftUI
 import os
 
+#if os(macOS)
+import AppKit
+#endif
+
 private let log = Logger(subsystem: "de.convexio.passage", category: "AutoFill")
 
 /// The AutoFill extension. It reads the store the app already has (git clone or Files folder)
@@ -98,6 +102,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         Task { await AutoFillStore.report { $0.rename(relyingParty: relyingParty, userHandle: userHandle, to: newName) } }
     }
 
+    #if os(macOS)
+        override func loadView() {
+            view = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 480))
+        }
+    #endif
+
     override func viewDidLoad() {
         super.viewDidLoad()
         log.info("viewDidLoad")
@@ -108,10 +118,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         show(.oneTimeCode, services: serviceIdentifiers)
     }
 
-    override func prepareInterfaceForUserChoosingTextToInsert() {
-        log.info("prepareInterfaceForUserChoosingTextToInsert")
-        show(.text, services: [])
-    }
+    #if os(iOS)
+        override func prepareInterfaceForUserChoosingTextToInsert() {
+            log.info("prepareInterfaceForUserChoosingTextToInsert")
+            show(.text, services: [])
+        }
+    #endif
 
     /// A credential picked in QuickType or the system passkey sheet. Serve it directly: the
     /// system Face ID prompt is allowed here (it isn't extension UI). Passkey sign-ins in
@@ -204,16 +216,34 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     private func host(_ root: some View) {
-        let host = UIHostingController(rootView: root)
-        for child in children {
-            child.view.removeFromSuperview()
-            child.removeFromParent()
-        }
-        addChild(host)
-        host.view.frame = view.bounds
-        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(host.view)
-        host.didMove(toParent: self)
+        #if os(macOS)
+            let host = NSHostingController(rootView: root)
+            for child in children {
+                child.view.removeFromSuperview()
+                child.removeFromParent()
+            }
+            addChild(host)
+            host.view.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(host.view)
+            NSLayoutConstraint.activate([
+                host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                host.view.topAnchor.constraint(equalTo: view.topAnchor),
+                host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+            preferredContentSize = NSSize(width: 420, height: 480)
+        #else
+            let host = UIHostingController(rootView: root)
+            for child in children {
+                child.view.removeFromSuperview()
+                child.removeFromParent()
+            }
+            addChild(host)
+            host.view.frame = view.bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(host.view)
+            host.didMove(toParent: self)
+        #endif
     }
 
     private func complete(_ completion: PickerCompletion) {
@@ -223,7 +253,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         case .oneTimeCode(let code):
             extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code))
         case .text(let text):
-            extensionContext.completeRequest(withTextToInsert: text)
+            #if os(iOS)
+                extensionContext.completeRequest(withTextToInsert: text)
+            #else
+                _ = text
+                extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+            #endif
         case .passkey(let passkey, let authenticatorData, let signature, let clientDataHash):
             extensionContext.completeAssertionRequest(using: ASPasskeyAssertionCredential(
                 userHandle: passkey.userHandle, relyingParty: passkey.relyingParty, signature: signature,

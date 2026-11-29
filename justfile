@@ -12,6 +12,12 @@ build:
         -destination 'generic/platform=iOS Simulator' \
         -derivedDataPath .build/xcode build CODE_SIGNING_ALLOWED=NO -quiet
 
+# Build the macOS app, without signing
+build-mac:
+    xcodebuild -project Passage.xcodeproj -scheme Passage \
+        -destination 'generic/platform=macOS' \
+        -derivedDataPath .build/xcode-mac build CODE_SIGNING_ALLOWED=NO -quiet
+
 # Refresh the vendored C2SP/CCTV age test vectors from a local checkout
 update-testkit cctv="~/repos/github.com/C2SP/CCTV":
     rsync -a --delete --exclude SOURCE.txt {{cctv}}/age/testdata/ PassageKit/Tests/AgeCryptoTests/testkit/
@@ -38,6 +44,15 @@ testflight:
         || (grep -E ": error: " .build/archive.log | sort -u; exit 1)
     # System PATH: Xcode's export breaks with Homebrew's rsync 3.x ("Copy failed").
     env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage.xcarchive -exportPath .build/export \
+        -exportOptionsPlist Config/ExportOptions.plist -allowProvisioningUpdates {{asc_auth}}
+
+# Archive a macOS Release build and upload it to App Store Connect / TestFlight.
+testflight-mac:
+    rm -rf .build/Passage-macOS.xcarchive .build/export-mac
+    xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=macOS' \
+        -archivePath .build/Passage-macOS.xcarchive -derivedDataPath .build/xcode-archive-mac archive -allowProvisioningUpdates {{asc_auth}} > .build/archive-mac.log 2>&1 \
+        || (grep -E ": error: " .build/archive-mac.log | sort -u; exit 1)
+    env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage-macOS.xcarchive -exportPath .build/export-mac \
         -exportOptionsPlist Config/ExportOptions.plist -allowProvisioningUpdates {{asc_auth}}
 
 # Upload the existing archive (.build/Passage.xcarchive) without rebuilding. Run in a GUI

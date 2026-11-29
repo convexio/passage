@@ -51,8 +51,9 @@ struct RemoveDeployKeyView: View {
                     }
                 }
             }
+            .groupedFormStyle()
             .navigationTitle("Close Store")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(phase == .done ? "Done" : "Cancel", role: .cancel) {
@@ -61,6 +62,7 @@ struct RemoveDeployKeyView: View {
                     }
                 }
             }
+            .macSheetFrame(minWidth: 420, minHeight: 260)
         }
     }
 
@@ -70,7 +72,7 @@ struct RemoveDeployKeyView: View {
         task = Task {
             do {
                 let code = try await flow.requestCode()
-                UIPasteboard.general.string = code.userCode
+                Pasteboard.copyPlain(code.userCode)
                 phase = .code(code)
                 let token = try await flow.waitForToken(code)
                 phase = .working

@@ -1,8 +1,8 @@
-# Passage for iOS
+# Passage for Apple Platforms
 
-An iOS client for [passage](https://github.com/FiloSottile/passage), the
+A native iOS, iPadOS, and macOS client for [passage](https://github.com/FiloSottile/passage), the
 [pass](https://www.passwordstore.org/) layout with [age](https://age-encryption.org) encryption.
-Its keys live in the Secure Enclave, and it syncs through git or a Files-app folder.
+Its keys live in the Secure Enclave, and it syncs through git or a local/iCloud folder.
 
 See [PLAN.md](PLAN.md) for the design and milestones.
 
@@ -22,12 +22,13 @@ See [PLAN.md](PLAN.md) for the design and milestones.
 
 ## Development
 
-Requires Xcode 27 (iOS 26 SDK or later). `age` 1.3+ on `PATH` enables the interop tests.
+Requires Xcode 27 (iOS 26 / macOS 26 SDK or later). `age` 1.3+ on `PATH` enables the interop tests.
 libgit2 is a submodule pinned to upstream v1.9.2: clone with `--recursive` or run
 `git submodule update --init`.
 
-    just test    # package tests
-    just build   # iOS app, simulator, unsigned
+    just test       # package tests
+    just build      # iOS app, simulator, unsigned
+    just build-mac  # macOS app, unsigned
 
 ## License
 

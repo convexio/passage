@@ -39,9 +39,15 @@ struct WelcomeView: View {
                             .foregroundStyle(.tint)
                         Text("No Password Store")
                             .font(.title2.bold())
-                        Text("Open the folder that contains your passage store, for example in iCloud Drive, or clone it from a git repository.")
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.secondary)
+                        #if os(macOS)
+                            Text("Open a local passage folder (such as ~/.passage/store or iCloud Drive), or clone it from a git repository. Git stores also work with Safari AutoFill.")
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.secondary)
+                        #else
+                            Text("Open the folder that contains your passage store, for example in iCloud Drive, or clone it from a git repository.")
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.secondary)
+                        #endif
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical)
@@ -70,12 +76,18 @@ struct WelcomeView: View {
             }
             .navigationTitle("Passage")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SettingsView()
-                    } label: {
-                        Label("Settings", systemImage: "gear")
-                    }
+                ToolbarItem(placement: .automatic) {
+                    #if os(macOS)
+                        SettingsLink {
+                            Label("Settings", systemImage: "gear")
+                        }
+                    #else
+                        NavigationLink {
+                            SettingsView()
+                        } label: {
+                            Label("Settings", systemImage: "gear")
+                        }
+                    #endif
                 }
             }
             .sheet(isPresented: $showingClone) { CloneView(remote: debugCloneURL) }

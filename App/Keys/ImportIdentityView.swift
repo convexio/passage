@@ -18,7 +18,7 @@ struct ImportIdentityView: View {
                         .font(.caption.monospaced())
                         .frame(minHeight: 120)
                         .autocorrectionDisabled()
-                        .textInputAutocapitalization(.characters)
+                        .characterAutocapitalization()
                         .privacySensitive()
                     Button("Choose File…", systemImage: "folder") { showingFilePicker = true }
                     Button("Scan QR Code", systemImage: "qrcode.viewfinder") { scanning = true }
@@ -45,8 +45,9 @@ struct ImportIdentityView: View {
                     Text("The key is encrypted to a new Secure Enclave key with this protection, so it can't be used or extracted without you.")
                 }
             }
+            .groupedFormStyle()
             .navigationTitle("Import Key")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
@@ -61,6 +62,7 @@ struct ImportIdentityView: View {
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            .macSheetFrame(minWidth: 460, minHeight: 460)
             .sheet(isPresented: $scanning) {
                 QRScannerView(title: "Scan Key") { code in
                     guard code.uppercased().hasPrefix("AGE-SECRET-KEY-") else { return false }

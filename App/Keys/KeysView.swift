@@ -14,7 +14,7 @@ struct KeysView: View {
                     NavigationLink { IdentityDetailView(identity: device) } label: { IdentityRow(identity: device) }
                 } else {
                     Button {
-                        model.createDeviceIdentity(name: UIDevice.current.name)
+                        model.createDeviceIdentity(name: DeviceInfo.name)
                     } label: {
                         Label("Create Device Key", systemImage: "plus.circle.fill")
                     }
@@ -40,7 +40,11 @@ struct KeysView: View {
             } header: {
                 Text("YubiKeys")
             } footer: {
-                Text("Keys created with age-plugin-yubikey. Decrypting asks you to tap or plug in the YubiKey. Not available in AutoFill, where iOS doesn't allow NFC.")
+                #if os(macOS)
+                    Text("Keys created with age-plugin-yubikey. Plug in the YubiKey to decrypt.")
+                #else
+                    Text("Keys created with age-plugin-yubikey. Decrypting asks you to tap or plug in the YubiKey. Not available in AutoFill, where iOS doesn't allow NFC.")
+                #endif
             }
 
             Section("Imported") {

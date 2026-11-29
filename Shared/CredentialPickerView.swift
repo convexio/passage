@@ -105,7 +105,7 @@ struct CredentialPickerView: View {
             List {
                 if let needsTap {
                     Section {
-                        Button("Continue with Face ID", systemImage: "faceid") { Task { await pick(needsTap) } }
+                        Button("Continue with \(DeviceInfo.biometryLabel)", systemImage: DeviceInfo.biometrySymbol) { Task { await pick(needsTap) } }
                             .bold()
                     } footer: {
                         Text(needsTap.path)
@@ -138,10 +138,10 @@ struct CredentialPickerView: View {
             }
             // Passkeys are bound to the site, so there's nothing to search for.
             .modifier(OptionalSearch(enabled: !isPasskey, query: $query))
-            .textInputAutocapitalization(.never)
+            .noAutocapitalization()
             .autocorrectionDisabled()
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel, action: cancel) }
             }
@@ -244,7 +244,7 @@ private struct UnlockingView: View {
     var body: some View {
         VStack(spacing: 20) {
             Spacer()
-            Image(systemName: "faceid")
+            Image(systemName: DeviceInfo.biometrySymbol)
                 .font(.system(size: 56, weight: .light))
                 .foregroundStyle(.tint)
                 .symbolEffect(.pulse, options: .repeating)
@@ -268,7 +268,7 @@ private struct UnlockingView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(Color.platformGroupedBackground.ignoresSafeArea())
         .accessibilityElement(children: .contain)
     }
 }
@@ -290,9 +290,13 @@ private struct TextChoiceView: View {
                 }
             }
             .navigationTitle(entry.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
         }
-        .presentationDetents([.medium, .large])
+        #if os(iOS)
+            .presentationDetents([.medium, .large])
+        #else
+            .macSheetFrame(minWidth: 360, minHeight: 320)
+        #endif
     }
 
     private func choice(_ label: String, _ value: String, secret: Bool = false) -> some View {
@@ -312,7 +316,11 @@ private struct OptionalSearch: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled {
-            content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+            #if os(iOS)
+                content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+            #else
+                content.searchable(text: $query)
+            #endif
         } else {
             content
         }

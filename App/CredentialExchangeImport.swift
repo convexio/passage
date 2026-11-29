@@ -101,8 +101,9 @@ struct CredentialImportView: View {
                     Section { Text(result) }
                 }
             }
+            .groupedFormStyle()
             .navigationTitle("Import")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -119,6 +120,7 @@ struct CredentialImportView: View {
                         description: Text("Open or connect your store in Passage first, then export again."))
                 }
             }
+            .macSheetFrame(minWidth: 440, minHeight: 320)
         }
     }
 
@@ -131,7 +133,7 @@ struct CredentialImportView: View {
             for entry in entries { await AutoFillStore.learn(entry.path, from: Entry(entry.text)) }
             result = synced
                 ? String(localized: "Imported \(entries.count) entries.")
-                : String(localized: "Imported \(entries.count) entries on this iPhone; they'll sync with the next sync.")
+                : String(localized: "Imported \(entries.count) entries on this \(DeviceInfo.deviceKind); they'll sync with the next sync.")
         } catch {
             result = error.localizedDescription
         }

@@ -43,20 +43,43 @@ struct SplitBrowserView: View {
         NavigationSplitView(columnVisibility: $columns) {
             FolderSidebar(selection: $sidebar)
                 .navigationTitle(store.name)
+                #if os(macOS)
+                    .navigationSplitViewColumnWidth(min: 180, ideal: 210)
+                #endif
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    #if os(macOS)
+                        if store.gitConfig != nil {
+                            ToolbarItem(placement: .automatic) {
+                                Button("Sync", systemImage: "arrow.triangle.2.circlepath") {
+                                    Task { await store.sync() }
+                                }
+                                .disabled(store.isSyncing)
+                                .help("Sync with git remote (⌘R)")
+                            }
+                        }
+                    #endif
+                    ToolbarItem(placement: .automatic) {
                         Menu("More", systemImage: "ellipsis") {
                             Button("Keys", systemImage: "key") { sheet = .keys }
                             Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { sheet = .decryptFile }
-                            Button("Settings", systemImage: "gear") { sheet = .settings }
+                            #if os(macOS)
+                                SettingsLink {
+                                    Label("Settings…", systemImage: "gear")
+                                }
+                            #else
+                                Button("Settings", systemImage: "gear") { sheet = .settings }
+                            #endif
                         }
                     }
                 }
         } content: {
             EntryListColumn(scope: sidebar ?? .all, query: query, selection: $selection)
+                #if os(macOS)
+                    .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+                #endif
                 .searchable(text: $query, prompt: "Search \(store.snapshot.entries.count) Passwords")
                 .searchFocused($searchFocused)
-                .textInputAutocapitalization(.never)
+                .noAutocapitalization()
                 .autocorrectionDisabled()
         } detail: {
             if let selection {
@@ -90,6 +113,7 @@ struct SplitBrowserView: View {
                     }
                 }
             }
+            .macSheetFrame(minWidth: 480, minHeight: 440)
         }
         .onChange(of: model.pendingRoute, initial: true) { _, route in
             guard let route else { return }
