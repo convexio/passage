@@ -12,21 +12,16 @@ labels:
 
 clone:
   - name: git
-    image: bash
-    commands:
-      - |
-        set -euo pipefail
-        git init -q .
-        git remote add origin "$CI_REPO_CLONE_URL"
-        git -c 'credential.helper=!f() { [ "$1" = get ] && printf "username=%s\npassword=%s\n" "$CI_NETRC_USERNAME" "$CI_NETRC_PASSWORD"; }; f' \
-          fetch --depth=1 origin "+$CI_COMMIT_REF"
-        git checkout -q "$CI_COMMIT_SHA" 2>/dev/null || git checkout -q FETCH_HEAD
-        git submodule update --init --recursive --depth=1
+    image: woodpeckerci/plugin-git
+    settings:
+      depth: 1
+      recursive: true
 
 steps:
   - name: test
     image: bash
     commands:
+      - git submodule update --init --recursive --depth=1
       - just test
 
   - name: build
