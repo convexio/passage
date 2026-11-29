@@ -1,3 +1,4 @@
+import RemoteTransfer
 import SwiftUI
 
 #if os(iOS)
@@ -8,9 +9,9 @@ import UniformTypeIdentifiers
 import Vision
 #endif
 
-/// Scans a QR code and returns its text. Used for otpauth:// URIs, age keys and repository
-/// URLs. On iOS, VisionKit uses the camera; on macOS, Vision decodes an image from the
-/// clipboard or a file. Nothing leaves the device.
+/// Scans a QR code and returns its text. Used for otpauth:// URIs, age keys, repository
+/// URLs, and terminal transfer/pairing codes. On iOS, VisionKit uses the camera; on macOS,
+/// Vision decodes an image from the clipboard or a file. Nothing leaves the device during scanning.
 struct QRScannerView: View {
     @Environment(\.dismiss) private var dismiss
     let title: LocalizedStringKey
@@ -80,6 +81,8 @@ struct QRScannerView: View {
             // A website's "use a phone" passkey code. The OS runs that exchange itself and hands
             // the request to Passage.
             hint = String(localized: "This is a passkey code. Scan it with the Camera app, then choose Passage to save or use the passkey.")
+        } else if QRPayload.isRemoteTransferURL(text) {
+            hint = String(localized: "This is a terminal transfer or pairing code. Use “Scan Terminal QR” from the main toolbar, or scan it with the Camera app.")
         } else {
             hint = String(localized: "That code isn't what Passage expects here.")
         }

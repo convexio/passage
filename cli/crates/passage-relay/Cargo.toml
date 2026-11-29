@@ -1,0 +1,31 @@
+[package]
+name = "passage-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Stateless PQ-E2EE HTTPS relay for Passage remote transfer and device pairing"
+
+[lib]
+name = "passage_relay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "passage-relay"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true }
+base64 = { workspace = true }
+passage-protocol = { path = "../passage-protocol" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }

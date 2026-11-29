@@ -18,6 +18,7 @@ extension EnvironmentValues {
 struct SplitBrowserView: View {
     @Environment(AppModel.self) private var model
     @Environment(StoreModel.self) private var store
+    @Environment(RemoteTransferCoordinator.self) private var remoteTransfer
     @Environment(\.scenePhase) private var scenePhase
 
     enum SidebarItem: Hashable {
@@ -59,7 +60,18 @@ struct SplitBrowserView: View {
                         }
                     #endif
                     ToolbarItem(placement: .automatic) {
+                        Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
+                            remoteTransfer.showingScanner = true
+                        }
+                        #if os(macOS)
+                            .help("Scan a terminal QR code (⇧⌘K)")
+                        #endif
+                    }
+                    ToolbarItem(placement: .automatic) {
                         Menu("More", systemImage: "ellipsis") {
+                            Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
+                                remoteTransfer.showingScanner = true
+                            }
                             Button("Keys", systemImage: "key") { sheet = .keys }
                             Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { sheet = .decryptFile }
                             #if os(macOS)

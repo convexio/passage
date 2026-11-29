@@ -25,6 +25,7 @@ struct WelcomeView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(StoreModel.self) private var store
+    @Environment(RemoteTransferCoordinator.self) private var remoteTransfer
     @State private var showingPicker = false
     @State private var showingClone = false
     @State private var showingGitHub = false
@@ -59,6 +60,7 @@ struct WelcomeView: View {
                     }
                     Button("Open Folder…", systemImage: "folder") { showingPicker = true }
                     Button("Clone Git Repository…", systemImage: "arrow.triangle.branch") { showingClone = true }
+                    Button("Scan Terminal QR…", systemImage: "qrcode.viewfinder") { remoteTransfer.showingScanner = true }
                     Button("Try Demo Store", systemImage: "sparkles") { store.openDemoStore(using: model) }
                 }
                 Section {
@@ -113,4 +115,5 @@ struct WelcomeView: View {
     ContentView()
         .environment(AppModel.preview())
         .environment(StoreModel(defaults: UserDefaults(suiteName: "preview")!, secrets: InMemorySecretStore()))
+        .environment(RemoteTransferCoordinator())
 }

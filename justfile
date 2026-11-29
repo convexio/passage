@@ -6,6 +6,14 @@ default:
 test:
     cd PassageKit && swift test
 
+# Run the Rust CLI & relay test suite (including all 147 C2SP/CCTV age vectors)
+test-cli:
+    cd cli && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+
+# Build release Rust binaries (`passage` CLI and `passage-relay`)
+build-cli:
+    cd cli && cargo build --release -p passage-cli -p passage-relay
+
 # Build the iOS app for the simulator, without signing
 build:
     xcodebuild -project Passage.xcodeproj -scheme Passage \

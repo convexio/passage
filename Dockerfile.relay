@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+
+FROM rust:1-alpine AS builder
+
+RUN apk add --no-cache musl-dev
+
+WORKDIR /src/cli
+
+# Copy Cargo workspace files and crate sources
+COPY cli/Cargo.toml cli/Cargo.lock ./
+COPY cli/crates ./crates
+
+# Passing --target explicitly ensures RUSTFLAGS applies only to the target binary
+# (not host proc-macro crates) and produces a fully static musl binary on any arch.
+RUN TARGET="$(rustc -vV | awk '/^host:/ { print $2 }')" \
+    && RUSTFLAGS="-C target-feature=+crt-static" \
+       cargo build --release --locked --target "${TARGET}" --bin passage-relay \
+    && strip "/src/cli/target/${TARGET}/release/passage-relay" \
+    && cp "/src/cli/target/${TARGET}/release/passage-relay" /passage-relay
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+COPY --from=builder /passage-relay /passage-relay
+
+EXPOSE 8080
+USER 65532:65532
+
+ENTRYPOINT ["/passage-relay"]

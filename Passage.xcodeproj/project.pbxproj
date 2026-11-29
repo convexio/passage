@@ -12,6 +12,7 @@
 		AA0000000000000000000203 /* PassStore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000303 /* PassStore */; };
 		AA0000000000000000000204 /* GitSync in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000304 /* GitSync */; };
 		AA0000000000000000000205 /* GitHubKit in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000305 /* GitHubKit */; };
+		AA0000000000000000000206 /* RemoteTransfer in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000306 /* RemoteTransfer */; };
 		AA0000000000000000000211 /* AgeCrypto in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000311 /* AgeCrypto */; };
 		AA0000000000000000000212 /* KeyStore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000312 /* KeyStore */; };
 		AA0000000000000000000213 /* PassStore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000313 /* PassStore */; };
@@ -96,6 +97,7 @@
 				AA0000000000000000000203 /* PassStore in Frameworks */,
 				AA0000000000000000000204 /* GitSync in Frameworks */,
 				AA0000000000000000000205 /* GitHubKit in Frameworks */,
+				AA0000000000000000000206 /* RemoteTransfer in Frameworks */,
 				AA0000000000000000000240 /* YubiKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -175,6 +177,7 @@
 				AA0000000000000000000303 /* PassStore */,
 				AA0000000000000000000304 /* GitSync */,
 				AA0000000000000000000305 /* GitHubKit */,
+				AA0000000000000000000306 /* RemoteTransfer */,
 				AA0000000000000000000340 /* YubiKit */,
 			);
 			productName = Passage;
@@ -691,6 +694,10 @@
 		AA0000000000000000000305 /* GitHubKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GitHubKit;
+		};
+		AA0000000000000000000306 /* RemoteTransfer */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RemoteTransfer;
 		};
 		AA0000000000000000000311 /* AgeCrypto */ = {
 			isa = XCSwiftPackageProductDependency;

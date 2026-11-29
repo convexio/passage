@@ -329,6 +329,113 @@ final class StoreModel {
         }
     }
 
+    /// The store's recipient mode based on root `.age-recipients`: `"pq"` if any post-quantum
+    /// recipient (`age1pq1…` / `age1tagpq1…`) is present, `"classic"` if classic recipients exist,
+    /// defaulting to `"pq"` when empty.
+    func storeMode() async -> String {
+        guard let store else { return "pq" }
+        guard let existing = try? await store.recipients(for: EntryPath("_")), !existing.isEmpty else { return "pq" }
+        return existing.contains { $0.labels.contains("postquantum") } ? "pq" : "classic"
+    }
+
+    /// Current git branch name, falling back to configured branch or `"main"`.
+    func currentBranch() async -> String {
+        if let branch = await git?.branch, !branch.isEmpty { return branch }
+        if let branch = gitConfig?.branch, !branch.isEmpty { return branch }
+        return "main"
+    }
+
+    /// Adds an external recipient (e.g. a paired desktop CLI) to every `.age-recipients` lacking it,
+    /// re-encrypts all readable `.age` entries in a single unlock session, commits, and pushes.
+    func addExternalRecipient(
+        _ recipient: String,
+        label: String,
+        reencryptWith model: AppModel,
+        onProgress: (@MainActor (Int, Int) -> Void)? = nil
+    ) async throws -> (reencrypted: Int, pushed: Bool) {
+        guard let store else { throw StoreError.accessDenied }
+        try await requireApprovedRecipients()
+
+        let parsed = try RecipientParser.parse(recipient)
+        let canonical = parsed.encoded
+
+        // Verify compatibility with every existing `.age-recipients` file before unlocking or writing.
+        for folder in store.recipientsFiles() {
+            let entry = EntryPath(folder.isEmpty ? "_" : folder + "/_")
+            let existing = try await store.recipients(for: entry)
+            if let first = existing.first, first.labels != parsed.labels {
+                if parsed.labels.contains("postquantum") != first.labels.contains("postquantum") {
+                    throw AgeError.incompatibleRecipients(
+                        "Can't mix post-quantum and classic recipients in the same store."
+                    )
+                }
+                throw AgeError.incompatibleRecipients("Recipient \(canonical) isn't compatible with existing recipients.")
+            }
+        }
+
+        // Single biometric prompt for the entire re-encryption pass.
+        let identities = try await model.identityStore.unlockAll(
+            sessions: model.sessions,
+            reason: String(localized: "Unlock your keys to re-encrypt the store for \(label)")
+        )
+
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        let comment = "\(label) (Passage, \(f.string(from: .now)))"
+
+        return try await withWriteLock {
+            _ = try await store.addRecipient(present: [canonical], comment: comment) { _ in canonical }
+            await approveRecipients()
+            let reencrypted = try await reencryptAllLocked(in: store, identities: identities, onProgress: onProgress)
+            let pushed = await commitLocked("Add \(label) as recipient and reencrypt store.")
+            return (reencrypted: reencrypted, pushed: pushed)
+        }
+    }
+
+    /// Re-encrypts all readable `.age` entries in the open store to the current `.age-recipients`
+    /// using a single biometric unlock session, then commits and syncs.
+    func reencryptAll(
+        using model: AppModel,
+        commitMessage: String = "Reencrypt store with Passage.",
+        onProgress: (@MainActor (Int, Int) -> Void)? = nil
+    ) async throws -> (reencrypted: Int, pushed: Bool) {
+        guard let store else { throw StoreError.accessDenied }
+        try await requireApprovedRecipients()
+        let identities = try await model.identityStore.unlockAll(
+            sessions: model.sessions,
+            reason: String(localized: "Unlock your keys to re-encrypt the store")
+        )
+        return try await withWriteLock {
+            let reencrypted = try await reencryptAllLocked(in: store, identities: identities, onProgress: onProgress)
+            let pushed = await commitLocked(commitMessage)
+            return (reencrypted: reencrypted, pushed: pushed)
+        }
+    }
+
+    private func reencryptAllLocked(
+        in store: LocalStore,
+        identities: [any AgeIdentity],
+        onProgress: (@MainActor (Int, Int) -> Void)?
+    ) async throws -> Int {
+        let entries = snapshot.entries
+        let total = entries.count
+        var reencrypted = 0
+        onProgress?(0, total)
+        for (index, entry) in entries.enumerated() {
+            let ciphertext = try await store.read(entry)
+            do {
+                let plaintext = try Age.decrypt(ciphertext, identities: identities)
+                try await store.save(entry, plaintext: plaintext)
+                reencrypted += 1
+            } catch AgeError.noIdentityMatch(_) {
+                // Entry isn't encrypted to any identity available on this device; leave untouched.
+            }
+            onProgress?(index + 1, total)
+        }
+        return reencrypted
+    }
+
     /// True for a store without recipients or entries, e.g. a new GitHub repository: the app
     /// offers to set it up.
     private(set) var needsSetup = false

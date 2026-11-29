@@ -18,6 +18,20 @@
 	<array>
 		<string>ASCredentialExchangeActivity</string>
 	</array>
+	<!-- Custom URL scheme for self-hosted remote transfer relays (passage://r#...). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>de.convexio.passage.remote</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>passage</string>
+			</array>
+		</dict>
+	</array>
 	<!-- YubiKey over NFC: PIV, and the YubiKey management application (serial number). -->
 	<key>com.apple.developer.nfc.readersession.iso7816.select-identifiers</key>
 	<array>
