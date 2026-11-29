@@ -32,7 +32,21 @@ struct EntryView: View {
     var body: some View {
         Group {
             switch phase {
-            case .locked, .decrypting:
+            case .locked:
+                #if os(macOS)
+                    ContentUnavailableView {
+                        Label("Locked", systemImage: "lock.fill")
+                    } description: {
+                        Text("Authenticate to view this entry.")
+                    } actions: {
+                        Button("Unlock") { Task { await decrypt() } }
+                            .buttonStyle(.borderedProminent)
+                    }
+                #else
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #endif
+            case .decrypting:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .decrypted(let e, _):
@@ -48,14 +62,15 @@ struct EntryView: View {
             }
         }
         .navigationTitle(entry.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .toolbar {
             if case .decrypted(_, let text) = phase {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { editing = .edit(entry, text: text) }
+                        .keyboardShortcut("e")
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .automatic) {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                 }
@@ -94,16 +109,21 @@ struct EntryView: View {
         }
         .sensoryFeedback(.success, trigger: copied) { _, new in new != nil }
         .task(id: entry) { await decrypt() }
-        .onChange(of: scenePhase) { _, newPhase in
-            // Not on .inactive: the Face ID sheet itself makes the scene inactive.
-            if newPhase == .background { phase = .locked }
-            if newPhase == .active, case .locked = phase { Task { await decrypt() } }
-        }
+        .onChange(of: model.lockRevision) { _, _ in phase = .locked }
+        #if os(iOS)
+            .onChange(of: scenePhase) { _, newPhase in
+                // Not on .inactive: the Face ID sheet itself makes the scene inactive.
+                if newPhase == .background { phase = .locked }
+                if newPhase == .active, case .locked = phase { Task { await decrypt() } }
+            }
+        #endif
         .onDisappear { phase = .locked }
     }
 
     private func decrypt() async {
-        guard scenePhase == .active else { return }
+        #if os(iOS)
+            guard scenePhase == .active else { return }
+        #endif
         phase = .decrypting
         do {
             let ciphertext = try await store.read(entry)

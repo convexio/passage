@@ -42,6 +42,7 @@ final class YubiKeyService {
 
     enum Failure: Error, LocalizedError {
         case cancelled
+        case notConnected
         case wrongYubiKey(expected: UInt32, found: UInt32)
         case pinBlocked
         case noP256Keys
@@ -49,6 +50,7 @@ final class YubiKeyService {
         var errorDescription: String? {
             switch self {
             case .cancelled: String(localized: "Cancelled.")
+            case .notConnected: String(localized: "No YubiKey detected. Plug in your YubiKey and try again.")
             case .wrongYubiKey(let expected, let found):
                 String(localized: "This is YubiKey \(found), but the key is on YubiKey \(expected).")
             case .pinBlocked: String(localized: "The YubiKey's PIN is blocked. Unblock it with the PUK on a computer.")
@@ -141,24 +143,34 @@ final class YubiKeyService {
 
     // MARK: Connections
 
-    /// USB-C if a YubiKey is plugged in, otherwise NFC.
+    /// USB on macOS; USB-C if a YubiKey is plugged in on iOS, otherwise NFC.
     private func connect(message: String) async throws -> SmartCardConnection {
-        if let wired = try? await withTimeout(.milliseconds(400), { try await WiredSmartCardConnection.makeConnection() }) {
-            return wired
-        }
-        return try await NFCSmartCardConnection.makeConnection(alertMessage: message)
+        #if os(macOS)
+            do {
+                return try await withTimeout(.seconds(15)) { try await WiredSmartCardConnection.makeConnection() }
+            } catch is CancellationError {
+                throw Failure.notConnected
+            }
+        #else
+            if let wired = try? await withTimeout(.milliseconds(400), { try await WiredSmartCardConnection.makeConnection() }) {
+                return wired
+            }
+            return try await NFCSmartCardConnection.makeConnection(alertMessage: message)
+        #endif
     }
 
     private func close(_ connection: SmartCardConnection, message: String? = nil, error: (any Error)? = nil) async {
-        if let nfc = connection as? NFCSmartCardConnection {
-            if let error {
-                await nfc.close(error: error)
-            } else {
-                await nfc.close(message: message)
+        #if os(iOS)
+            if let nfc = connection as? NFCSmartCardConnection {
+                if let error {
+                    await nfc.close(error: error)
+                } else {
+                    await nfc.close(message: message)
+                }
+                return
             }
-        } else {
-            await connection.close(error: error)
-        }
+        #endif
+        await connection.close(error: error)
     }
 }
 

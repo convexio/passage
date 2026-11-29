@@ -8,7 +8,7 @@ struct QRCodeView: View {
 
     var body: some View {
         if let image = Self.render(text) {
-            Image(uiImage: image)
+            Image(decorative: image, scale: 1)
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
@@ -20,13 +20,11 @@ struct QRCodeView: View {
         }
     }
 
-    static func render(_ text: String) -> UIImage? {
+    static func render(_ text: String) -> CGImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "L"
-        guard let output = filter.outputImage,
-            let cg = CIContext().createCGImage(output, from: output.extent)
-        else { return nil }
-        return UIImage(cgImage: cg)
+        guard let output = filter.outputImage else { return nil }
+        return CIContext().createCGImage(output, from: output.extent)
     }
 }

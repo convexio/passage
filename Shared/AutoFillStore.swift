@@ -27,7 +27,11 @@ enum AutoFillStore {
     static func save(_ index: AutoFillIndex) {
         guard let data = try? JSONEncoder().encode(index) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+        #if os(iOS)
+            try? data.write(to: url, options: [.atomic, .completeFileProtection])
+        #else
+            try? data.write(to: url, options: [.atomic])
+        #endif
     }
 
     /// Updates the index for the current entries and republishes it.

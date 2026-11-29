@@ -16,11 +16,15 @@ struct SettingsView: View {
         @Bindable var model = model
         Form {
             Section {
-                Picker("Require Face ID", selection: $model.unlockOption) {
+                Picker("Require \(DeviceInfo.biometryLabel)", selection: $model.unlockOption) {
                     ForEach(UnlockOption.allCases) { Text($0.title).tag($0) }
                 }
             } footer: {
-                Text("How long one authentication keeps your keys unlocked. Leaving the app always locks them.")
+                #if os(macOS)
+                    Text("How long one authentication keeps your keys unlocked. Locking your Mac always locks them.")
+                #else
+                    Text("How long one authentication keeps your keys unlocked. Leaving the app always locks them.")
+                #endif
             }
 
             Section {
@@ -30,6 +34,17 @@ struct SettingsView: View {
             } footer: {
                 Text("Copied passwords stay on this device only and are removed after this time.")
             }
+
+            #if os(macOS)
+                Section {
+                    Toggle("Hide Window from Screen Sharing", isOn: $model.hideFromScreenCapture)
+                    Toggle("Show in Menu Bar", isOn: $model.showMenuBarExtra)
+                } header: {
+                    Text("macOS")
+                } footer: {
+                    Text("Hiding prevents screen sharing and screen recording from capturing the Passage window. The menu bar icon lets you search and copy entries from anywhere.")
+                }
+            #endif
 
             if store.store != nil {
                 Section {
@@ -49,7 +64,11 @@ struct SettingsView: View {
                 } header: {
                     Text("AutoFill")
                 } footer: {
-                    Text((autoFillStatus.map { $0 + " " } ?? "") + "Turn on Passage in Settings › General › AutoFill & Passwords. Preparing decrypts every entry once, after one Face ID, to learn websites and usernames; only those are shared with iOS for suggestions. Entries you open are learned automatically.")
+                    #if os(macOS)
+                        Text((autoFillStatus.map { $0 + " " } ?? "") + "Turn on Passage in System Settings › General › AutoFill & Passwords. Preparing decrypts every entry once to learn websites and usernames; only those are shared with macOS for suggestions. Note: in the Mac App Store sandbox, AutoFill requires a git-cloned store.")
+                    #else
+                        Text((autoFillStatus.map { $0 + " " } ?? "") + "Turn on Passage in Settings › General › AutoFill & Passwords. Preparing decrypts every entry once, after one Face ID, to learn websites and usernames; only those are shared with iOS for suggestions. Entries you open are learned automatically.")
+                    #endif
                 }
             }
 
@@ -58,7 +77,7 @@ struct SettingsView: View {
                     LabeledContent("SSH Key") {
                         Text(sshKey).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
                     }
-                    Button("Copy Public Key", systemImage: "doc.on.doc") { UIPasteboard.general.string = sshKey }
+                    Button("Copy Public Key", systemImage: "doc.on.doc") { Pasteboard.copyPlain(sshKey) }
                 }
                 NavigationLink("Known Hosts") { KnownHostsView() }
             } header: {
@@ -110,8 +129,9 @@ struct SettingsView: View {
                 }
             }
         }
+        .groupedFormStyle()
         .navigationTitle("Settings")
-        .task { sshKey = try? store.deviceSSHKey().publicKeyLine(comment: "passage-ios") }
+        .task { sshKey = try? store.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment) }
         .confirmationDialog("Close \(store.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
             if unpushed > 0 {
                 Button("Sync Now") { Task { await store.sync() } }

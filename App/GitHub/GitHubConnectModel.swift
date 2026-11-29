@@ -2,7 +2,6 @@ import Foundation
 import GitHubKit
 import GitSync
 import Observation
-import UIKit
 
 /// The "Connect GitHub" setup: device flow sign-in, repository choice, deploy key, SSH clone.
 /// The access token only lives in this object and is discarded when setup ends.
@@ -71,7 +70,7 @@ final class GitHubConnectModel {
         let flow = DeviceFlow(clientID: clientID)
         do {
             let code = try await flow.requestCode()
-            UIPasteboard.general.string = code.userCode
+            Pasteboard.copyPlain(code.userCode)
             step = .waitingForApproval(code)
             pollTask = Task {
                 do {
@@ -146,7 +145,7 @@ final class GitHubConnectModel {
             keyName = name
             step = .connecting(String(localized: "Adding it as a deploy key…"))
             deployKey = try await api.addDeployKey(
-                to: repository, title: "Passage on \(UIDevice.current.name)", key: try key.publicKeyLine(comment: "passage-ios"))
+                to: repository, title: "Passage on \(DeviceInfo.name)", key: try key.publicKeyLine(comment: DeviceInfo.sshComment))
 
             step = .connecting(String(localized: "Cloning \(repository.fullName)…"))
             let link = GitStoreConfig.GitHubLink(fullName: repository.fullName, deployKeyID: deployKey!.id)

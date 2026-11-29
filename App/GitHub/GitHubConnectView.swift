@@ -16,8 +16,9 @@ struct GitHubConnectView: View {
     var body: some View {
         NavigationStack {
             content
+                .groupedFormStyle()
                 .navigationTitle("Connect GitHub")
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineNavigationTitle()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel", role: .cancel) {
@@ -27,6 +28,7 @@ struct GitHubConnectView: View {
                     }
                 }
         }
+        .macSheetFrame(minWidth: 480, minHeight: 420)
         .interactiveDismissDisabled(isConnecting)
         // Coming back from GitHub (installation changed in Safari): refresh the list.
         .onChange(of: scenePhase) { _, phase in

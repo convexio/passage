@@ -12,7 +12,7 @@ public final class FolderAccess: Sendable {
     public static func open(pickedURL url: URL) throws -> (FolderAccess, bookmark: Data) {
         let scoped = url.startAccessingSecurityScopedResource()
         do {
-            let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            let bookmark = try createBookmark(for: url)
             return (FolderAccess(url: url, scoped: scoped), bookmark)
         } catch {
             if scoped { url.stopAccessingSecurityScopedResource() }
@@ -23,11 +23,31 @@ public final class FolderAccess: Sendable {
     /// Reopens a stored bookmark. Returns a refreshed bookmark if the stored one was stale.
     public static func resolve(bookmark: Data) throws -> (FolderAccess, refreshedBookmark: Data?) {
         var stale = false
-        let url = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+        let url = try resolveBookmark(bookmark, stale: &stale)
         let scoped = url.startAccessingSecurityScopedResource()
         guard scoped || FileManager.default.isReadableFile(atPath: url.path) else { throw StoreError.accessDenied }
-        let refreshed = stale ? try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) : nil
+        let refreshed = stale ? try? createBookmark(for: url) : nil
         return (FolderAccess(url: url, scoped: scoped), refreshed)
+    }
+
+    private static func createBookmark(for url: URL) throws -> Data {
+        #if os(macOS)
+            // Sandboxed macOS apps require `.withSecurityScope` to persist folder access across
+            // launches; fall back to a plain bookmark when running unsandboxed (e.g. `swift test`).
+            if let scoped = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
+                return scoped
+            }
+        #endif
+        return try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    private static func resolveBookmark(_ bookmark: Data, stale: inout Bool) throws -> URL {
+        #if os(macOS)
+            if let url = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &stale) {
+                return url
+            }
+        #endif
+        return try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
     }
 
     private init(url: URL, scoped: Bool) {

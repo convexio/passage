@@ -16,7 +16,11 @@ struct DecryptFileView: View {
                 Button("Choose .age File…", systemImage: "doc") { showingPicker = true }
                     .disabled(working)
             } footer: {
-                Text("Encrypt something on your Mac with `age -r <this device's recipient>` and open it here.")
+                #if os(macOS)
+                    Text("Choose or drop an .age file here, for example one encrypted with `age -r <this device's recipient>`.")
+                #else
+                    Text("Encrypt something on your Mac with `age -r <this device's recipient>` and open it here.")
+                #endif
             }
 
             if working {
@@ -39,10 +43,16 @@ struct DecryptFileView: View {
                 }
             }
         }
+        .groupedFormStyle()
         .navigationTitle("Decrypt a File")
         .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.data]) { result in
             guard case .success(let url) = result else { return }
             Task { await decrypt(url) }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first else { return false }
+            Task { await decrypt(url) }
+            return true
         }
         .onDisappear { plaintext = nil }
     }

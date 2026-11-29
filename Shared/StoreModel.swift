@@ -5,7 +5,6 @@ import Network
 import KeyStore
 import Observation
 import PassStore
-import UIKit
 
 /// Where the open store comes from.
 struct GitStoreConfig: Codable, Equatable {
@@ -157,13 +156,15 @@ final class StoreModel {
     /// the identities that decrypt them stay protected by Face ID. New files inherit the
     /// directory's class; existing ones are migrated here.
     static func relaxProtection(of url: URL) {
-        let fm = FileManager.default
-        let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-        try? fm.setAttributes(attributes, ofItemAtPath: url.path)
-        guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: nil) else { return }
-        for case let item as URL in enumerator {
-            try? fm.setAttributes(attributes, ofItemAtPath: item.path)
-        }
+        #if os(iOS)
+            let fm = FileManager.default
+            let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+            try? fm.setAttributes(attributes, ofItemAtPath: url.path)
+            guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: nil) else { return }
+            for case let item as URL in enumerator {
+                try? fm.setAttributes(attributes, ofItemAtPath: item.path)
+            }
+        #endif
     }
 
     /// Reopens the store from the last session, if any.
@@ -317,7 +318,7 @@ final class StoreModel {
         guard let store, let device = deviceIdentity else { return }
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
-        let name = UIDevice.current.name
+        let name = DeviceInfo.name
         try await withWriteLock {
             let changed = try await store.addRecipient(
                 present: Set(device.recipients), comment: "\(name) (Passage, \(f.string(from: .now)))"
@@ -339,7 +340,7 @@ final class StoreModel {
         guard let store else { throw StoreError.accessDenied }
         let recoveryRecipient = try RecipientParser.parse(recovery.recipient)
         let files = NewStore.files(
-            deviceRecipient: device.recommendedRecipient(alongside: [recoveryRecipient]), deviceName: UIDevice.current.name,
+            deviceRecipient: device.recommendedRecipient(alongside: [recoveryRecipient]), deviceName: DeviceInfo.name,
             recovery: recovery)
         return try await withWriteLock {
             try await store.setUp(files: files)
@@ -487,7 +488,7 @@ final class StoreModel {
     // MARK: Writing
 
     static var author: GitRepo.Signature {
-        GitRepo.Signature(name: "Passage on \(UIDevice.current.name)", email: "passage@\(UIDevice.current.model.lowercased()).invalid")
+        GitRepo.Signature(name: "Passage on \(DeviceInfo.name)", email: "passage@\(DeviceInfo.emailHost).invalid")
     }
 
     /// Encrypts and writes an entry, then commits and syncs (git). Returns true if the change

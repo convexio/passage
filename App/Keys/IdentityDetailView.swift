@@ -40,7 +40,7 @@ struct IdentityDetailView: View {
                     .truncationMode(.middle)
                 HStack {
                     Button("Copy", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.string = recipient
+                        Pasteboard.copyPlain(recipient)
                     }
                     Spacer()
                     ShareLink(item: recipient)
@@ -71,6 +71,7 @@ struct IdentityDetailView: View {
                 LabeledContent("Created", value: identity.createdAt, format: .dateTime)
             }
         }
+        .groupedFormStyle()
         .navigationTitle(identity.name)
         .onAppear { name = identity.name }
     }

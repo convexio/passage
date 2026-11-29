@@ -46,7 +46,7 @@ struct PasskeyRegistrationView: View {
                     }
                 case .savedLocally(let passkey):
                     Section {
-                        Label("Saved on this iPhone. It couldn't be synced yet and will be pushed with the next sync.", systemImage: "icloud.slash")
+                        Label("Saved on this \(DeviceInfo.deviceKind). It couldn't be synced yet and will be pushed with the next sync.", systemImage: "icloud.slash")
                         Button("Continue") { complete(passkey) }.bold()
                     }
                 case .failed(let message):
@@ -56,8 +56,9 @@ struct PasskeyRegistrationView: View {
                     }
                 }
             }
+            .groupedFormStyle()
             .navigationTitle("New Passkey")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel, action: cancel).disabled(phase == .saving) }
             }
