@@ -1,0 +1,114 @@
+# Builds and publishes the stateless passage-relay OCI image for passage.convexio.de.
+# A main push tags `main-<pipeline>`; Renovate follows the highest such tag and deploys it.
+# Assembled with crane on distroless (no DinD). All internal endpoints come from CI env/secrets.
+when:
+  - event: [push, manual]
+    branch: main
+    path:
+      include:
+        - cli/Cargo.lock
+        - cli/Cargo.toml
+        - cli/crates/passage-age/**
+        - cli/crates/passage-protocol/**
+        - cli/crates/passage-relay/**
+        - Dockerfile.relay
+        - .woodpecker/relay.yaml
+
+clone:
+  - name: git
+    image: docker.io/woodpeckerci/plugin-git:2.12.1@sha256:b8d2401997be68ec25d62bd753fe5d30236e029fe007a5e823177e0e485ae205
+    settings:
+      depth: 1
+      lfs: false
+    backend_options:
+      kubernetes:
+        resources:
+          requests: { cpu: 50m, memory: 64Mi }
+
+variables:
+  - &registry_env
+    REGISTRY_HOST:
+      from_secret: forgejo_registry_host
+    REGISTRY_TOKEN:
+      from_secret: forgejo_package_token
+    REGISTRY_USERNAME:
+      from_secret: forgejo_package_user
+  - &crane
+    image: gcr.io/go-containerregistry/crane/debug:v0.21.7@sha256:54b27703e6c602fbd6f95712910e9c8d45d4361a59274bde38aeec943734e424
+    entrypoint: ["/busybox/sh", "-c", "echo $CI_SCRIPT | base64 -d | /busybox/sh -e"]
+
+steps:
+  - name: build
+    image: docker.io/library/rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2
+    environment:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    commands:
+      - |
+        set -eu
+        cd cli
+        cargo test --locked -p passage-relay
+        cargo build --locked --release -p passage-relay
+        mkdir -p ../.release/app
+        cp target/release/passage-relay ../.release/app/
+        tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=a+rX,go-w \
+          --format=posix --pax-option=delete=atime,delete=ctime \
+          -C ../.release -cf ../.release/layer.tar app
+    backend_options:
+      kubernetes:
+        resources:
+          requests: { cpu: 500m, memory: 1Gi }
+
+  - name: publish
+    <<: *crane
+    environment: *registry_env
+    commands:
+      - |
+        set -eu
+        test -n "$REGISTRY_HOST" || { echo "forgejo_registry_host secret is not set" >&2; exit 1; }
+        auth_dir="$(mktemp -d)"
+        trap 'find "$auth_dir" -type f -delete; rmdir "$auth_dir"' EXIT
+        export DOCKER_CONFIG="$auth_dir"
+        printf '%s' "$REGISTRY_TOKEN" | crane auth login --username "$REGISTRY_USERNAME" --password-stdin "$REGISTRY_HOST" >/dev/null
+        repository="$REGISTRY_HOST/convexio/passage-relay"
+        base='gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f'
+        crane mutate --platform linux/amd64 --append .release/layer.tar --tag "$repository:sha-$CI_COMMIT_SHA" \
+          --user 65532:65532 --workdir /app --exposed-ports 8080/tcp \
+          --entrypoint /app/passage-relay \
+          --label "org.opencontainers.image.source=https://github.com/convexio/passage" \
+          --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" "$base" >/dev/null
+        crane tag "$repository:sha-$CI_COMMIT_SHA" "main-$CI_PIPELINE_NUMBER"
+        printf 'Published %s:main-%s (%s)\n' "$repository" "$CI_PIPELINE_NUMBER" \
+          "$(crane digest --platform linux/amd64 "$repository:main-$CI_PIPELINE_NUMBER")"
+    backend_options:
+      kubernetes:
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+
+  - name: trigger-release
+    <<: *crane
+    failure: ignore
+    environment:
+      RENOVATE_TRIGGER_TOKEN:
+        from_secret: renovate_trigger_token
+      RENOVATE_TRIGGER_URL:
+        from_secret: renovate_trigger_url
+      RENOVATE_TRIGGER_BODY:
+        from_secret: renovate_trigger_body
+    commands:
+      - |
+        set -eu
+        test -n "$RENOVATE_TRIGGER_URL" || exit 0
+        wget -q -O /dev/null -T 30 \
+          --header "Authorization: Bearer $RENOVATE_TRIGGER_TOKEN" \
+          --header "Content-Type: application/json" \
+          --post-data "$RENOVATE_TRIGGER_BODY" \
+          "$RENOVATE_TRIGGER_URL"
+    backend_options:
+      kubernetes:
+        resources:
+          requests: { cpu: 50m, memory: 32Mi }
+
+concurrency:
+  limit: 1
+  group: passage-relay

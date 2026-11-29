@@ -1,6 +1,7 @@
 import AuthenticationServices
 import KeyStore
 import PassStore
+import RemoteTransfer
 import SwiftUI
 
 #if os(iOS)
@@ -42,6 +43,7 @@ struct PassageApp: App {
 
     @State private var model = PassageEnvironment.model
     @State private var store = PassageEnvironment.store
+    @State private var remoteTransfer = RemoteTransferCoordinator()
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
         @State private var screenCaptured = false
@@ -55,6 +57,11 @@ struct PassageApp: App {
             .defaultSize(width: 960, height: 640)
             .commands {
                 CommandGroup(after: .newItem) {
+                    Button("Scan Terminal QR…") {
+                        remoteTransfer.showingScanner = true
+                    }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
+
                     Button("Sync Now") {
                         Task { await store.sync() }
                     }
@@ -116,6 +123,33 @@ struct PassageApp: App {
         ContentView()
             .environment(model)
             .environment(store)
+            .environment(remoteTransfer)
+            .onOpenURL { url in
+                if let qr = try? QRPayload.parse(url: url) {
+                    remoteTransfer.present(qr)
+                }
+            }
+            .sheet(
+                isPresented: Binding(
+                    get: { remoteTransfer.showingScanner },
+                    set: { remoteTransfer.showingScanner = $0 }
+                ),
+                onDismiss: { remoteTransfer.scannerDismissed() }
+            ) {
+                QRScannerView(title: "Scan Terminal QR") { code in
+                    remoteTransfer.handleScanned(code)
+                }
+            }
+            .sheet(
+                item: Binding(
+                    get: { remoteTransfer.pendingQR },
+                    set: { remoteTransfer.pendingQR = $0 }
+                )
+            ) { qr in
+                RemoteTransferSheet(qr: qr)
+                    .environment(model)
+                    .environment(store)
+            }
             .onChange(of: model.identities, initial: true) { _, identities in store.identities = identities }
             .onAppear {
                 #if DEBUG

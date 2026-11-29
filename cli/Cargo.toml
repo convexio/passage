@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/passage-age",
+    "crates/passage-protocol",
+    "crates/passage-relay",
+    "crates/passage-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[workspace.dependencies]
+arboard = "3"
+axum = "0.8"
+base64 = "0.22"
+bech32 = "0.11"
+chacha20poly1305 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+clap_complete = "4"
+clap_mangen = "0.2"
+curve25519-dalek = "4"
+flate2 = "1"
+hkdf = "0.12"
+hmac = "0.12"
+hostname = "0.4"
+ml-kem = { version = "0.2", features = ["deterministic"] }
+p256 = { version = "0.13", features = ["ecdh", "arithmetic"] }
+qrcode = { version = "0.14", default-features = false }
+rand = "0.8"
+rayon = "1"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
+rpassword = "7"
+rsa = { version = "0.9", features = ["sha2"] }
+scrypt = { version = "0.11", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+sha3 = "0.10"
+subtle = "2.6"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+walkdir = "2"
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+zeroize = { version = "1.8", features = ["derive"] }
+
+[profile.dev.package.scrypt]
+opt-level = 2

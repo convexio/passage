@@ -55,6 +55,7 @@ let package = Package(
         .library(name: "PassStore", targets: ["PassStore"]),
         .library(name: "GitSync", targets: ["GitSync"]),
         .library(name: "GitHubKit", targets: ["GitHubKit"]),
+        .library(name: "RemoteTransfer", targets: ["RemoteTransfer"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.0"),
@@ -84,6 +85,12 @@ let package = Package(
         .testTarget(name: "KeyStoreTests", dependencies: ["KeyStore"]),
         .target(name: "GitHubKit"),
         .testTarget(name: "GitHubKitTests", dependencies: ["GitHubKit"]),
+        .target(name: "RemoteTransfer", dependencies: ["AgeCrypto", "PassStore"]),
+        .testTarget(
+            name: "RemoteTransferTests",
+            dependencies: ["RemoteTransfer"],
+            resources: [.copy("Resources/v1.json")]
+        ),
         .testTarget(name: "PassStoreTests", dependencies: ["PassStore"], resources: [.copy("Resources/verify_webauthn.py")]),
         .testTarget(
             name: "GitSyncTests",

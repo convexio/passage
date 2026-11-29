@@ -1,0 +1,159 @@
+pub mod cli;
+pub mod clipboard;
+pub mod commands;
+pub mod config;
+pub mod crypto;
+pub mod git;
+pub mod otp;
+pub mod qr_render;
+pub mod tree;
+pub mod wordlist;
+
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::process::Command;
+
+use clap::{CommandFactory, Parser};
+
+use crate::cli::{is_known_subcommand, preprocess_args, Cli, Commands};
+use crate::clipboard::run_clear_clip;
+use crate::commands::{remote, store};
+use crate::config::{check_sneaky_path, CliError, Config, Result};
+
+/// Main CLI entry point. Returns an exit code (0 on success, 2 on device cancel, 1 on error).
+pub fn run() -> i32 {
+    let raw_args: Vec<String> = std::env::args().collect();
+    match run_with_args(raw_args) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            e.exit_code()
+        }
+    }
+}
+
+pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
+    let config = Config::from_env();
+
+    // Check for password-store extensions when first arg is not a known subcommand or flag.
+    if raw_args.len() >= 2 && !is_known_subcommand(&raw_args[1]) && !raw_args[1].starts_with('-') {
+        if let Some(status) = try_run_extension(&config, &raw_args[1], &raw_args[2..])? {
+            if status == 0 {
+                return Ok(());
+            }
+            return Err(CliError::msg(format!(
+                "Extension '{}' exited with status {status}.",
+                raw_args[1]
+            )));
+        }
+    }
+
+    let normalized = preprocess_args(raw_args);
+    let cli = Cli::parse_from(normalized);
+
+    match cli.command {
+        Commands::Show(args) => store::cmd_show(&config, args),
+        Commands::Find { terms } => store::cmd_find(&config, &terms),
+        Commands::Grep { args } => store::cmd_grep(&config, &args),
+        Commands::Insert(args) => store::cmd_insert(&config, args),
+        Commands::Edit { pass_name } => store::cmd_edit(&config, &pass_name),
+        Commands::Generate(args) => store::cmd_generate(&config, args),
+        Commands::Reencrypt { path } => {
+            store::cmd_reencrypt(&config, path.as_deref())?;
+            Ok(())
+        }
+        Commands::Rm {
+            recursive,
+            force,
+            pass_name,
+        } => store::cmd_rm(&config, recursive, force, &pass_name),
+        Commands::Mv {
+            force,
+            old_path,
+            new_path,
+        } => store::cmd_mv_cp(&config, true, force, &old_path, &new_path),
+        Commands::Cp {
+            force,
+            old_path,
+            new_path,
+        } => store::cmd_mv_cp(&config, false, force, &old_path, &new_path),
+        Commands::Git { args } => git::cmd_git(&config, &args),
+        Commands::Otp {
+            clip,
+            qrcode,
+            pass_name,
+        } => store::cmd_otp(&config, clip, qrcode, &pass_name),
+        Commands::Recipients { action } => store::cmd_recipients(&config, action),
+        Commands::Init {
+            classic,
+            no_git,
+            recovery,
+        } => store::cmd_init(&config, classic, no_git, recovery),
+        Commands::Ask(args) => remote::cmd_ask(&config, args),
+        Commands::Pair(args) => remote::cmd_pair(&config, args),
+        Commands::Completions { shell } => {
+            let mut cmd = Cli::command();
+            clap_complete::generate(shell, &mut cmd, "passage", &mut io::stdout());
+            Ok(())
+        }
+        Commands::Version => {
+            println!("passage {} (age 1.3 + PQ-E2EE)", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Commands::Mangen { dir } => generate_manpages(&dir),
+        Commands::ClearClip {
+            seconds,
+            hash,
+            selection,
+        } => run_clear_clip(seconds, &hash, &selection),
+    }
+}
+
+fn generate_manpages(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let cmd = Cli::command();
+    let man = clap_mangen::Man::new(cmd.clone());
+    let mut buf = Vec::new();
+    man.render(&mut buf)?;
+    fs::write(dir.join("passage.1"), buf)?;
+
+    for sub in cmd.get_subcommands() {
+        if sub.is_hide_set() {
+            continue;
+        }
+        let name = sub.get_name();
+        let sub_man = clap_mangen::Man::new(sub.clone());
+        let mut sub_buf = Vec::new();
+        sub_man.render(&mut sub_buf)?;
+        fs::write(dir.join(format!("passage-{name}.1")), sub_buf)?;
+    }
+    Ok(())
+}
+
+fn try_run_extension(config: &Config, name: &str, args: &[String]) -> Result<Option<i32>> {
+    if !config.enable_extensions {
+        return Ok(None);
+    }
+    check_sneaky_path(name)?;
+    let ext_path = config.extensions_dir.join(format!("{name}.bash"));
+    if !ext_path.is_file() {
+        return Ok(None);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&ext_path)?.permissions().mode();
+        if mode & 0o111 == 0 {
+            return Ok(None);
+        }
+    }
+    let status = Command::new("bash")
+        .arg(&ext_path)
+        .args(args)
+        .env("PASSAGE_DIR", &config.store_dir)
+        .env("PASSAGE_IDENTITIES_FILE", &config.identities_file)
+        .env("PASSAGE_EXTENSIONS_DIR", &config.extensions_dir)
+        .status()?;
+    Ok(Some(status.code().unwrap_or(1)))
+}

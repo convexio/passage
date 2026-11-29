@@ -34,6 +34,7 @@ struct BrowserView: View {
 struct StackBrowserView: View {
     @Environment(AppModel.self) private var model
     @Environment(StoreModel.self) private var store
+    @Environment(RemoteTransferCoordinator.self) private var remoteTransfer
     @State private var path = NavigationPath()
     @State private var query = ""
     @FocusState private var searchFocused: Bool
@@ -62,7 +63,15 @@ struct StackBrowserView: View {
             .autocorrectionDisabled()
             .toolbar {
                 ToolbarItem(placement: .automatic) {
+                    Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
+                        remoteTransfer.showingScanner = true
+                    }
+                }
+                ToolbarItem(placement: .automatic) {
                     Menu("More", systemImage: "ellipsis") {
+                        Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
+                            remoteTransfer.showingScanner = true
+                        }
                         Button("Keys", systemImage: "key") { path.append(Route.keys) }
                         Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { path.append(Route.decryptFile) }
                         Button("Settings", systemImage: "gear") { path.append(Route.settings) }

@@ -1,6 +1,8 @@
 .DS_Store
 .build/
 .swiftpm/
+.release/
+cli/target/
 DerivedData/
 xcuserdata/
 *.xcuserstate
