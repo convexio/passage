@@ -1,7 +1,6 @@
+# Enable automatic mirroring by adding push/tag events here once the
+# `github_mirror_token` Woodpecker secret and github.com/convexio/passage exist.
 when:
-  - event: push
-    branch: main
-  - event: tag
   - event: manual
 
 clone:
