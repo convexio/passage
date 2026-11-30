@@ -1,6 +1,7 @@
-# Enable automatic mirroring by adding push/tag events here once the
-# `github_mirror_token` Woodpecker secret and github.com/convexio/passage exist.
 when:
+  - event: push
+    branch: main
+  - event: tag
   - event: manual
 
 clone:
@@ -15,18 +16,23 @@ steps:
   - name: mirror-github
     image: docker.io/alpine/git:v2.49.1
     environment:
-      GITHUB_MIRROR_TOKEN:
-        from_secret: github_mirror_token
+      GITHUB_MIRROR_SSH_KEY_B64:
+        from_secret: github_mirror_ssh_key_b64
     commands:
       - |
         set -eu
-        if [ -z "${GITHUB_MIRROR_TOKEN:-}" ]; then
-          echo "github_mirror_token secret is not configured yet; skipping GitHub mirror push."
+        if [ -z "$GITHUB_MIRROR_SSH_KEY_B64" ]; then
+          echo "github_mirror_ssh_key_b64 secret is not configured; skipping GitHub mirror push."
           exit 0
         fi
-        git remote add github https://github.com/convexio/passage.git
-        git -c 'credential.helper=!f() { [ "$1" = get ] && printf "username=x-access-token\npassword=%s\n" "$GITHUB_MIRROR_TOKEN"; }; f' \
-          push --prune github 'refs/heads/main:refs/heads/main' 'refs/tags/*:refs/tags/*'
+        key_dir="$(mktemp -d)"
+        trap 'rm -rf "$key_dir"' EXIT
+        printf '%s' "$GITHUB_MIRROR_SSH_KEY_B64" | base64 -d > "$key_dir/deploy_key"
+        chmod 0600 "$key_dir/deploy_key"
+        export GIT_SSH_COMMAND="ssh -i $key_dir/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+        git remote remove github 2>/dev/null || true
+        git remote add github git@github.com:convexio/passage.git
+        git push --prune github 'refs/heads/main:refs/heads/main' 'refs/tags/*:refs/tags/*'
     backend_options:
       kubernetes:
         resources:

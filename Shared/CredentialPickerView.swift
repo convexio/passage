@@ -3,7 +3,7 @@ import PassStore
 import SwiftUI
 import os
 
-private let log = Logger(subsystem: "de.convexio.passage", category: "AutoFill")
+private let log = Logger(subsystem: "de.nerdworks.passage", category: "AutoFill")
 
 /// A passkey sign-in request: what's needed to build the assertion.
 struct PasskeyRequest: Equatable {

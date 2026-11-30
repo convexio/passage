@@ -143,8 +143,9 @@ jobs:
           fi
 
       - name: Update convexio/homebrew-tap
-        if: env.HOMEBREW_TAP_TOKEN != ''
+        if: env.HOMEBREW_TAP_SSH_KEY_B64 != '' || env.HOMEBREW_TAP_TOKEN != ''
         env:
+          HOMEBREW_TAP_SSH_KEY_B64: ${{ secrets.HOMEBREW_TAP_SSH_KEY_B64 }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           set -euo pipefail
@@ -156,7 +157,16 @@ jobs:
           SHA_LINUX_ARM64="$(sha_for aarch64-unknown-linux-musl.tar.xz)"
           SHA_LINUX_X64="$(sha_for x86_64-unknown-linux-musl.tar.xz)"
 
-          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/convexio/homebrew-tap.git" tap
+          if [ -n "${HOMEBREW_TAP_SSH_KEY_B64:-}" ]; then
+            SSH_KEY="$(mktemp)"
+            trap 'rm -f "$SSH_KEY"' EXIT
+            printf '%s' "$HOMEBREW_TAP_SSH_KEY_B64" | base64 --decode > "$SSH_KEY"
+            chmod 0600 "$SSH_KEY"
+            export GIT_SSH_COMMAND="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+            git clone git@github.com:convexio/homebrew-tap.git tap
+          else
+            git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/convexio/homebrew-tap.git" tap
+          fi
           python3 - "$VERSION" "$SHA_DARWIN_ARM64" "$SHA_DARWIN_X64" "$SHA_LINUX_ARM64" "$SHA_LINUX_X64" > tap/Formula/passage.rb <<'PYEOF'
           import sys, textwrap
           ver, d_arm, d_x64, l_arm, l_x64 = sys.argv[1:6]

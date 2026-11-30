@@ -8,7 +8,7 @@ import os
 import AppKit
 #endif
 
-private let log = Logger(subsystem: "de.convexio.passage", category: "AutoFill")
+private let log = Logger(subsystem: "de.nerdworks.passage", category: "AutoFill")
 
 /// The AutoFill extension. It reads the store the app already has (git clone or Files folder)
 /// and never syncs; decryption asks for Face ID inside the extension.

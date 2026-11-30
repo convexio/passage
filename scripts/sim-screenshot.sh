@@ -10,8 +10,8 @@ if ! log=$(xcodebuild -project Passage.xcodeproj -scheme Passage -destination "i
     exit 1
 fi
 xcrun simctl install $UDID .build/xcode-sim/Build/Products/Debug-iphonesimulator/Passage.app
-xcrun simctl terminate $UDID de.convexio.passage 2>/dev/null || true
-xcrun simctl launch $UDID de.convexio.passage "$@" >/dev/null
+xcrun simctl terminate $UDID de.nerdworks.passage 2>/dev/null || true
+xcrun simctl launch $UDID de.nerdworks.passage "$@" >/dev/null
 sleep ${WAIT:-4}
 xcrun simctl io $UDID screenshot .build/shots/$name.png >/dev/null 2>&1
 echo .build/shots/$name.png

@@ -91,7 +91,7 @@ Fixed overhead = **67 bytes** (90 base64url chars) → full URL ~120 chars → *
 
 ### Stateless Relay HTTP API (`/v1/sessions`)
 - `GET /healthz` → `200 OK` (`ok`)
-- `GET /.well-known/apple-app-site-association` → `200 OK` (`application/json`, `applinks` for `D7DW22G9T5.de.convexio.passage`, path `/r`)
+- `GET /.well-known/apple-app-site-association` → `200 OK` (`application/json`, `applinks` for `D7DW22G9T5.de.nerdworks.passage`, path `/r`)
 - `GET /r` → `200 OK` (`text/html`, minimal landing page explaining Passage for iPhone / macOS; never sees `#fragment`)
 - `POST /v1/sessions` (max body 16 KiB):
   - Request JSON: `{ "sid": "<b64u>", "pk_cli": "<b64u>", "wtok_hash": "<b64u>", "rtok_hash": "<b64u>", "cli_meta": "<b64u|null>" }`
