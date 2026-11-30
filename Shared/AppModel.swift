@@ -6,13 +6,13 @@ import Observation
 import PassStore
 
 enum AppConfig {
-    static let keychainService = "de.convexio.passage"
+    static let keychainService = "de.nerdworks.passage"
     /// Team ID prefix + shared group, see Config/Passage.entitlements.
     static let keychainAccessGroup: String = {
         let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String ?? ""
-        return "\(prefix)de.convexio.passage.shared"
+        return "\(prefix)de.nerdworks.passage.shared"
     }()
-    static let appGroup = "group.de.convexio.passage"
+    static let appGroup = "group.de.nerdworks.passage"
     /// The "Passage for iOS" GitHub App, https://github.com/apps/passage-for-ios (owner
     /// elohmeier). Public values; the app has no client secret or private key.
     static let gitHubClientID: String? = "Iv23liOwqYZ8vfmPGohG"

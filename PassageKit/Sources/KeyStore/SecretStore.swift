@@ -20,7 +20,7 @@ public protocol SecretStore: Sendable {
 /// Generic password items in the data protection keychain, never synchronized to iCloud.
 public struct KeychainSecretStore: SecretStore {
     public let service: String
-    /// Shared with the extensions, e.g. `<TEAM_ID>.de.convexio.passage.shared`.
+    /// Shared with the extensions, e.g. `<TEAM_ID>.de.nerdworks.passage.shared`.
     public let accessGroup: String?
 
     public init(service: String, accessGroup: String?) {
