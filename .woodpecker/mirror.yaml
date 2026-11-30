@@ -31,7 +31,7 @@ steps:
         chmod 0600 "$key_dir/deploy_key"
         export GIT_SSH_COMMAND="ssh -i $key_dir/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
         git remote remove github 2>/dev/null || true
-        git remote add github git@github.com:convexio/passage.git
+        git remote add github ssh://git@ssh.github.com:443/convexio/passage.git
         git push --prune github 'refs/heads/main:refs/heads/main' 'refs/tags/*:refs/tags/*'
     backend_options:
       kubernetes:
