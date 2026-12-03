@@ -1,0 +1,16 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:enableMajor",
+    "docker:pinDigests",
+    "local>enno/renovate:application"
+  ],
+  "timezone": "UTC",
+  "labels": [
+    "dependencies"
+  ],
+  "ignorePaths": [
+    ".woodpecker/check.yaml"
+  ]
+}
