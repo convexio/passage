@@ -148,7 +148,12 @@ struct Fixture {
     /// Must match https://api.github.com/meta `ssh_key_fingerprints`.
     @Test func pinnedGitHubFingerprints() {
         let fingerprints = Set(KnownHosts.pinned.map(\.fingerprint))
-        #expect(fingerprints == ["SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU", "SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM"])
+        #expect(
+            fingerprints == [
+                "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+                "SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM",
+                "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
+            ])
     }
 
     @Test func status() {
