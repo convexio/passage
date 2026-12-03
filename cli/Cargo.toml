@@ -34,7 +34,7 @@ qrcode = { version = "0.14", default-features = false }
 rand = "0.8"
 rayon = "1"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "rustls-native-certs"] }
 rpassword = "7"
 rsa = { version = "0.9", features = ["sha2"] }
 scrypt = { version = "0.11", default-features = false }
