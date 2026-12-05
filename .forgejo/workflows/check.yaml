@@ -138,7 +138,7 @@ jobs:
       CARGO_HOME: /tmp/cargo
       RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
       RUSTC_WRAPPER: /opt/rust-ci/bin/sccache
-      SCCACHE_WEBDAV_ENDPOINT: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage/sccache/
+      SCCACHE_WEBDAV_ENDPOINT: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage/sccache
       SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
     steps:
       - name: Checkout repository
