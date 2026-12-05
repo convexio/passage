@@ -1,0 +1,39 @@
+amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtins.pkl"
+
+local no_direct_main_push = new Step {
+  name = "no-direct-main-push"
+  check = """
+    branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+    if [ "$branch" = "main" ]; then
+      echo "Direct pushes to main are disabled. Push a feature branch and open a pull request." >&2
+      exit 1
+    fi
+  """
+}
+
+local gitleaks_staged = new Step {
+  name = "gitleaks-staged"
+  check = "gitleaks protect --staged --redact --no-banner"
+}
+
+local gitleaks_push = new Step {
+  name = "gitleaks-push"
+  check = "gitleaks detect --no-git --source . --redact --no-banner"
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = false
+    stash = "git"
+    steps {
+      ["gitleaks-staged"] = gitleaks_staged
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["no-direct-main-push"] = no_direct_main_push
+      ["gitleaks-push"] = gitleaks_push
+    }
+  }
+}
