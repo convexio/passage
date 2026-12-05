@@ -48,9 +48,13 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
             verified_sha="$(curl -fsS --max-time 5 "${CI_CACHE_URL}/verified-tree/${tree_sha}" 2>/dev/null || true)"
             if printf '%s' "$verified_sha" | grep -Eq '^[0-9a-f]{40}$'; then
-              commit_tree="$(curl -fsS --max-time 10 -H "Authorization: token ${REPO_TOKEN}" \
-                "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/git/commits/${verified_sha}" \
-                | node -e 'const d = JSON.parse(require("fs").readFileSync(0,"utf8")); console.log((d.commit&&d.commit.tree&&d.commit.tree.sha)||"")' 2>/dev/null || true)"
+              auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+              commit_tree=""
+              if git cat-file -e "${verified_sha}^{commit}" 2>/dev/null || \
+                git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
+                  fetch --no-tags --depth=1 origin "$verified_sha" >/dev/null 2>&1; then
+                commit_tree="$(git rev-parse "${verified_sha}^{tree}" 2>/dev/null || true)"
+              fi
               check_ok="$(curl -fsS --max-time 10 -H "Authorization: token ${REPO_TOKEN}" \
                 "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/commits/${verified_sha}/statuses" \
                 | node -e 'const s = JSON.parse(require("fs").readFileSync(0,"utf8")); const ok = Array.isArray(s) && s.some(x => x.status === "success" && (x.context === "Check / Check (pull_request)" || x.context === "Check / Check (push)")); console.log(ok ? "true" : "false")' 2>/dev/null || echo false)"
