@@ -1,0 +1,93 @@
+name: Publish Relay
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - cli/Cargo.lock
+      - cli/Cargo.toml
+      - cli/crates/passage-age/**
+      - cli/crates/passage-protocol/**
+      - cli/crates/passage-relay/**
+      - Dockerfile.relay
+      - .forgejo/workflows/relay.yaml
+  workflow_dispatch:
+
+concurrency:
+  group: passage-relay
+  cancel-in-progress: false
+
+jobs:
+  publish-relay:
+    name: Build & Publish passage-relay
+    runs-on: ci-kata
+    container:
+      image: docker.io/library/rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - name: Checkout repository
+        env:
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
+            fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --force FETCH_HEAD
+
+      - name: Build and pack passage-relay
+        run: |
+          set -eu
+          cd cli
+          cargo test --locked -p passage-relay
+          cargo build --locked --release -p passage-relay
+          mkdir -p ../.release/app
+          cp target/release/passage-relay ../.release/app/
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=a+rX,go-w \
+            --format=posix --pax-option=delete=atime,delete=ctime \
+            -C ../.release -cf ../.release/layer.tar app
+
+      - name: Publish OCI image
+        env:
+          REGISTRY_HOST: ${{ secrets.REGISTRY_HOST }}
+          REGISTRY_USERNAME: ${{ secrets.PACKAGE_USER }}
+          REGISTRY_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+        run: |
+          set -eu
+          test -n "$REGISTRY_HOST" || { echo "REGISTRY_HOST secret is not set" >&2; exit 1; }
+          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz" \
+            | tar -xz -C /usr/local/bin crane
+          auth_dir="$(mktemp -d)"
+          trap 'rm -rf "$auth_dir"' EXIT
+          export DOCKER_CONFIG="$auth_dir"
+          printf '%s' "$REGISTRY_TOKEN" | crane auth login --username "$REGISTRY_USERNAME" --password-stdin "$REGISTRY_HOST" >/dev/null
+          repository="$REGISTRY_HOST/convexio/passage-relay"
+          base='gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f'
+          release_tag="main-$((1000 + GITHUB_RUN_NUMBER))"
+          crane mutate --platform linux/amd64 --append .release/layer.tar --tag "$repository:sha-$GITHUB_SHA" \
+            --user 65532:65532 --workdir /app --exposed-ports 8080/tcp \
+            --entrypoint /app/passage-relay \
+            --label "org.opencontainers.image.source=https://github.com/convexio/passage" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" "$base" >/dev/null
+          crane tag "$repository:sha-$GITHUB_SHA" "$release_tag"
+          printf 'Published %s:%s (%s)\n' "$repository" "$release_tag" \
+            "$(crane digest --platform linux/amd64 "$repository:$release_tag")"
+
+      - name: Trigger ops Renovate
+        continue-on-error: true
+        env:
+          RENOVATE_TRIGGER_TOKEN: ${{ secrets.RENOVATE_TRIGGER_TOKEN }}
+        run: |
+          set -eu
+          test -n "$RENOVATE_TRIGGER_TOKEN" || exit 0
+          curl -fsS --max-time 30 -X POST \
+            -H "Authorization: token $RENOVATE_TRIGGER_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"ref":"main","inputs":{"target":"enno/ops","release_only":"true"}}' \
+            "${GITHUB_SERVER_URL}/api/v1/repos/enno/renovate/actions/workflows/renovate.yaml/dispatches"
+          echo "Dispatched ops Renovate run."
