@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Age crypto testkit vectors, unit tests, and non-secret crypto constants/doc comments"
+paths = [
+  '''^PassageKit/Tests/AgeCryptoTests/testkit/.*''',
+  '''^PassageKit/Tests/PassStoreTests/PassStoreTests\.swift$''',
+  '''^PassageKit/Sources/AgeCrypto/(Hybrid|X25519)\.swift$''',
+  '''^PassageKit/Sources/PassStore/Passkey\.swift$''',
+  '''^cli/crates/passage-age/src/(parse|ssh)\.rs$''',
+]
