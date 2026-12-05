@@ -7,17 +7,84 @@ on:
   push:
     branches:
       - main
+      - mq/main
     tags:
       - "*"
   workflow_dispatch:
 
 concurrency:
   group: passage-check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI_CACHE_URL: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage
 
 jobs:
+  plan:
+    name: Plan Scope & Tree Reuse
+    runs-on: ci-kata
+    outputs:
+      tree_sha: ${{ steps.plan.outputs.tree_sha }}
+      skip_check: ${{ steps.plan.outputs.skip_check }}
+      macos_changed: ${{ steps.plan.outputs.macos_changed }}
+      cli_changed: ${{ steps.plan.outputs.cli_changed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+          lfs: false
+
+      - name: Compute tree reuse and PR path scope
+        id: plan
+        env:
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tree_sha="$(git rev-parse 'HEAD^{tree}')"
+          echo "tree_sha=$tree_sha" >> "$GITHUB_OUTPUT"
+
+          skip_check="false"
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            verified_sha="$(curl -fsS --max-time 5 "${CI_CACHE_URL}/verified-tree/${tree_sha}" 2>/dev/null || true)"
+            if printf '%s' "$verified_sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              commit_tree="$(curl -fsS --max-time 10 -H "Authorization: token ${REPO_TOKEN}" \
+                "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/git/commits/${verified_sha}" \
+                | node -e 'const d = JSON.parse(require("fs").readFileSync(0,"utf8")); console.log((d.commit&&d.commit.tree&&d.commit.tree.sha)||"")' 2>/dev/null || true)"
+              check_ok="$(curl -fsS --max-time 10 -H "Authorization: token ${REPO_TOKEN}" \
+                "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/commits/${verified_sha}/statuses" \
+                | node -e 'const s = JSON.parse(require("fs").readFileSync(0,"utf8")); const ok = Array.isArray(s) && s.some(x => x.status === "success" && (x.context === "Check / Check (pull_request)" || x.context === "Check / Check (push)")); console.log(ok ? "true" : "false")' 2>/dev/null || echo false)"
+              if [ "$commit_tree" = "$tree_sha" ] && [ "$check_ok" = "true" ]; then
+                skip_check="true"
+                echo "Tree $tree_sha already verified on commit $verified_sha; skipping redundant Check jobs on main."
+              fi
+            fi
+          fi
+          echo "skip_check=$skip_check" >> "$GITHUB_OUTPUT"
+
+          macos_changed="true"
+          cli_changed="true"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "${GITHUB_BASE_REF:-}" ]; then
+            if git fetch --no-tags --depth=50 origin "${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}" 2>/dev/null; then
+              changed="$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" 2>/dev/null || true)"
+              if [ -n "$changed" ]; then
+                if ! printf '%s\n' "$changed" | grep -Evq '^(cli/|docs/|README\.md|AGENTS\.md|\.forgejo/CODEOWNERS)'; then
+                  macos_changed="false"
+                fi
+                if ! printf '%s\n' "$changed" | grep -Eq '^(cli/|\.forgejo/workflows/)'; then
+                  cli_changed="false"
+                fi
+              fi
+            fi
+          fi
+          echo "macos_changed=$macos_changed" >> "$GITHUB_OUTPUT"
+          echo "cli_changed=$cli_changed" >> "$GITHUB_OUTPUT"
+          echo "Scope: skip_check=$skip_check macos_changed=$macos_changed cli_changed=$cli_changed"
+
   secrets:
     name: Secrets
+    needs: [plan]
+    if: needs.plan.outputs.skip_check != 'true'
     runs-on: ci-kata
     container:
       image: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
@@ -39,6 +106,8 @@ jobs:
 
   macos:
     name: macOS & iOS Build/Test
+    needs: [plan]
+    if: needs.plan.outputs.skip_check != 'true' && needs.plan.outputs.macos_changed == 'true'
     runs-on: macos-arm64
     steps:
       - name: Checkout repository
@@ -58,11 +127,19 @@ jobs:
 
   cli:
     name: Rust CLI Check
+    needs: [plan]
+    if: needs.plan.outputs.skip_check != 'true' && needs.plan.outputs.cli_changed == 'true'
     runs-on: ci-kata
     container:
-      image: docker.io/library/rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:main-1092@sha256:4635cecf78fc8b1067e4eedbe8072a22a05bbdbeb12c06e3c61e1e6efb1f57e2
     env:
+      CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
+      CARGO_HOME: /tmp/cargo
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      RUSTC_WRAPPER: /opt/rust-ci/bin/sccache
+      SCCACHE_WEBDAV_ENDPOINT: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage/sccache/
+      SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
     steps:
       - name: Checkout repository
         env:
@@ -71,23 +148,43 @@ jobs:
           set -eu
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 -w0)"
           git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
             fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout -q --force FETCH_HEAD
 
-      - name: Clippy and tests
+      - name: Clippy and tests with sccache
         run: |
           set -eu
-          rustup component add clippy
+          mkdir -p "$CARGO_HOME"
+          lock_key="$(sha256sum cli/Cargo.lock | cut -c1-16)"
+          cargo_cache_url="${CI_CACHE_URL}/cargo-home/${lock_key}.tar.zst"
+          cargo_hit="0"
+          if curl -fsS --max-time 15 "$cargo_cache_url" | tar --zstd -xf - -C "$CARGO_HOME" 2>/dev/null; then
+            cargo_hit="1"
+          fi
+          sccache --zero-stats || true
           cd cli
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
+          sccache --show-stats || true
+          if [ "$cargo_hit" = "0" ]; then
+            tar --zstd -cf /tmp/cargo-home.tar.zst -C "$CARGO_HOME" registry 2>/dev/null \
+              && curl -fsS --max-time 30 -T /tmp/cargo-home.tar.zst "$cargo_cache_url" >/dev/null 2>&1 || true
+          fi
 
   check:
     name: Check
-    needs: [secrets, macos, cli]
+    needs: [plan, secrets, macos, cli]
+    if: always() && needs.plan.result == 'success' && (needs.secrets.result == 'success' || needs.secrets.result == 'skipped') && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && (needs.cli.result == 'success' || needs.cli.result == 'skipped')
     runs-on: ci-kata
     steps:
-      - name: All checks passed
-        run: echo "All Passage checks passed."
+      - name: Record verified tree hint
+        run: |
+          set -eu
+          tree_sha="${{ needs.plan.outputs.tree_sha }}"
+          if [ -n "$tree_sha" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" -o "$GITHUB_REF" = "refs/heads/mq/main" ]; then
+            printf '%s' "$GITHUB_SHA" | curl -fsS --max-time 10 -X PUT --data-binary @- \
+              "${CI_CACHE_URL}/verified-tree/${tree_sha}" >/dev/null 2>&1 || true
+          fi
+          echo "All Passage checks passed (tree $tree_sha, skip_check=${{ needs.plan.outputs.skip_check }})."
