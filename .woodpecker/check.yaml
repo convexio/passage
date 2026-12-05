@@ -18,6 +18,17 @@ clone:
       recursive: true
 
 steps:
+  - name: secrets
+    image: bash
+    commands:
+      - |
+        set -eu
+        if command -v gitleaks >/dev/null 2>&1; then
+          gitleaks detect --no-git --source . --redact --no-banner
+        else
+          mise x gitleaks@8.30.1 -- gitleaks detect --no-git --source . --redact --no-banner
+        fi
+
   - name: test
     image: bash
     commands:
