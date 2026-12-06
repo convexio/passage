@@ -6,7 +6,7 @@ local no_direct_main_push = new Step {
   check = """
     branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
     if [ "$branch" = "main" ]; then
-      echo "Direct pushes to main are disabled. Push a feature branch and open a pull request." >&2
+      echo "Direct pushes to main are disabled. Push a feature branch, open a PR (tea pr create), and comment /merge to enqueue on mq/main." >&2
       exit 1
     fi
   """
