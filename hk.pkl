@@ -1,1 +1,33 @@
 amends "https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/raw/branch/main/hk/base.pkl"
+
+import "https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/raw/branch/main/hk/steps.pkl" as ci_steps
+
+local cli_cargo_fmt = (ci_steps.cargo_fmt) {
+  glob = List("cli/crates/**/*.rs", "cli/src/**/*.rs")
+  check = "rustfmt --edition 2021 --check {{files}}"
+  fix = "rustfmt --edition 2021 {{files}}"
+}
+
+local cli_cargo_deny = (ci_steps.cargo_deny) {
+  glob = List("cli/Cargo.toml", "cli/Cargo.lock", "cli/crates/**/Cargo.toml", "cli/deny.toml")
+  check = """
+    if [ ! -f cli/deny.toml ]; then
+      exit 0
+    fi
+    cd cli && cargo deny check
+  """
+}
+
+hooks {
+  ["pre-commit"] {
+    steps {
+      ["cargo-fmt"] = cli_cargo_fmt
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["cargo-fmt"] = cli_cargo_fmt
+      ["cargo-deny"] = cli_cargo_deny
+    }
+  }
+}
