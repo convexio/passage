@@ -1,0 +1,9 @@
+version: 1
+product: passage
+review:
+  context_files:
+    - AGENTS.md
+  focus:
+    - "Cryptographic key handling, end-to-end encryption boundaries, and zero plaintext secret leaks in relay or CLI"
+    - "Rust CLI workspace checks (clippy, nextest, cargo-deny, publish=false)"
+    - "Relay Dockerfile and minimal runtime attack surface"
