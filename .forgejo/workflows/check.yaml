@@ -89,24 +89,7 @@ jobs:
     name: Secrets
     needs: [plan]
     if: needs.plan.outputs.skip_check != 'true'
-    runs-on: ci-kata
-    container:
-      image: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-    steps:
-      - name: Checkout repository
-        env:
-          REPO_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          git init -q .
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
-          git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
-            fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout -q --force FETCH_HEAD
-
-      - name: Scan for secrets
-        run: gitleaks detect --no-git --source . --redact --no-banner
+    uses: ops/ci-kit/.forgejo/workflows/secrets.yaml@main
 
   macos:
     name: macOS & iOS Build/Test
@@ -169,6 +152,7 @@ jobs:
           fi
           sccache --zero-stats || true
           cd cli
+          cargo deny check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
           sccache --show-stats || true

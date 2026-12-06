@@ -15,7 +15,6 @@
 ^\.sops\.yaml$                          @enno
 
 # CI/CD pipelines, governance, containers, and packaging
-^\.woodpecker/.*                        @enno
 ^\.forgejo/.*                           @enno
 ^Dockerfile.*                           @enno
 ^packaging/.*                           @enno
