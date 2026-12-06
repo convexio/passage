@@ -29,16 +29,12 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - name: Checkout repository
-        env:
-          REPO_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          git init -q .
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
-          git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
-            fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout -q --force FETCH_HEAD
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+
+      - name: Install crane
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/install-crane@main
 
       - name: Build and pack passage-relay
         run: |
@@ -60,8 +56,6 @@ jobs:
         run: |
           set -eu
           test -n "$REGISTRY_HOST" || { echo "REGISTRY_HOST secret is not set" >&2; exit 1; }
-          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz" \
-            | tar -xz -C /usr/local/bin crane
           auth_dir="$(mktemp -d)"
           trap 'rm -rf "$auth_dir"' EXIT
           export DOCKER_CONFIG="$auth_dir"
@@ -80,14 +74,7 @@ jobs:
 
       - name: Trigger ops Renovate
         continue-on-error: true
-        env:
-          RENOVATE_TRIGGER_TOKEN: ${{ secrets.RENOVATE_TRIGGER_TOKEN }}
-        run: |
-          set -eu
-          test -n "$RENOVATE_TRIGGER_TOKEN" || exit 0
-          curl -fsS --max-time 30 -X POST \
-            -H "Authorization: token $RENOVATE_TRIGGER_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"ref":"main","inputs":{"target":"enno/ops","release_only":"true"}}' \
-            "${GITHUB_SERVER_URL}/api/v1/repos/enno/renovate/actions/workflows/renovate.yaml/dispatches"
-          echo "Dispatched ops Renovate run."
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/dispatch-renovate@main
+        with:
+          token: ${{ secrets.RENOVATE_TRIGGER_TOKEN }}
+          project_label: passage-relay

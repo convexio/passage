@@ -24,55 +24,39 @@ jobs:
     name: Plan Scope & Tree Reuse
     runs-on: ci-kata
     outputs:
-      tree_sha: ${{ steps.plan.outputs.tree_sha }}
-      skip_check: ${{ steps.plan.outputs.skip_check }}
-      macos_changed: ${{ steps.plan.outputs.macos_changed }}
-      cli_changed: ${{ steps.plan.outputs.cli_changed }}
+      tree_sha: ${{ steps.verified_tree.outputs.tree_sha }}
+      skip_check: ${{ steps.verified_tree.outputs.skip_check }}
+      macos_changed: ${{ steps.scope.outputs.macos_changed }}
+      cli_changed: ${{ steps.scope.outputs.cli_changed }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
-          fetch-depth: 50
-          lfs: false
+          token: ${{ github.token }}
+          fetch_depth: "50"
 
-      - name: Compute tree reuse and PR path scope
-        id: plan
+      - name: Plan verified-tree reuse
+        id: verified_tree
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/verified-tree-plan@main
+        with:
+          token: ${{ github.token }}
+          ci_cache_url: ${{ env.CI_CACHE_URL }}
+
+      - name: Compute PR path scope
+        id: scope
         env:
           REPO_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          tree_sha="$(git rev-parse 'HEAD^{tree}')"
-          echo "tree_sha=$tree_sha" >> "$GITHUB_OUTPUT"
-
-          skip_check="false"
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            verified_sha="$(curl -fsS --max-time 5 "${CI_CACHE_URL}/verified-tree/${tree_sha}" 2>/dev/null || true)"
-            if printf '%s' "$verified_sha" | grep -Eq '^[0-9a-f]{40}$'; then
-              auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
-              commit_tree=""
-              if git cat-file -e "${verified_sha}^{commit}" 2>/dev/null || \
-                git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
-                  fetch --no-tags --depth=1 origin "$verified_sha" >/dev/null 2>&1; then
-                commit_tree="$(git rev-parse "${verified_sha}^{tree}" 2>/dev/null || true)"
-              fi
-              check_ok="$(curl -fsS --max-time 10 -H "Authorization: token ${REPO_TOKEN}" \
-                "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/commits/${verified_sha}/statuses" \
-                | node -e 'const s = JSON.parse(require("fs").readFileSync(0,"utf8")); const ok = Array.isArray(s) && s.some(x => x.status === "success" && (x.context === "Check / Check (pull_request)" || x.context === "Check / Check (push)")); console.log(ok ? "true" : "false")' 2>/dev/null || echo false)"
-              if [ "$commit_tree" = "$tree_sha" ] && [ "$check_ok" = "true" ]; then
-                skip_check="true"
-                echo "Tree $tree_sha already verified on commit $verified_sha; skipping redundant Check jobs on main."
-              fi
-            fi
-          fi
-          echo "skip_check=$skip_check" >> "$GITHUB_OUTPUT"
-
           macos_changed="true"
           cli_changed="true"
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "${GITHUB_BASE_REF:-}" ]; then
-            if git fetch --no-tags --depth=50 origin "${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}" 2>/dev/null; then
+            auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+            if git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
+              fetch --no-tags --depth=50 origin "${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}" 2>/dev/null; then
               changed="$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" 2>/dev/null || true)"
               if [ -n "$changed" ]; then
-                if ! printf '%s\n' "$changed" | grep -Evq '^(cli/|docs/|README\.md|AGENTS\.md|\.forgejo/CODEOWNERS)'; then
+                if ! printf '%s\n' "$changed" | grep -Evq '^(cli/|docs/|README\.md|AGENTS\.md|CLAUDE\.md|\.forgejo/CODEOWNERS)'; then
                   macos_changed="false"
                 fi
                 if ! printf '%s\n' "$changed" | grep -Eq '^(cli/|\.forgejo/workflows/)'; then
@@ -83,7 +67,7 @@ jobs:
           fi
           echo "macos_changed=$macos_changed" >> "$GITHUB_OUTPUT"
           echo "cli_changed=$cli_changed" >> "$GITHUB_OUTPUT"
-          echo "Scope: skip_check=$skip_check macos_changed=$macos_changed cli_changed=$cli_changed"
+          echo "Scope: skip_check=${{ steps.verified_tree.outputs.skip_check }} macos_changed=$macos_changed cli_changed=$cli_changed"
 
   secrets:
     name: Secrets
@@ -98,10 +82,10 @@ jobs:
     runs-on: macos-arm64
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
-          fetch-depth: 1
-          submodules: recursive
+          token: ${{ github.token }}
+          submodules: "true"
 
       - name: Run tests
         run: just test
@@ -129,16 +113,9 @@ jobs:
       SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
     steps:
       - name: Checkout repository
-        env:
-          REPO_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          git init -q .
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 -w0)"
-          git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
-            fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout -q --force FETCH_HEAD
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
 
       - name: Clippy and tests with sccache
         run: |
@@ -168,11 +145,9 @@ jobs:
     runs-on: ci-kata
     steps:
       - name: Record verified tree hint
-        run: |
-          set -eu
-          tree_sha="${{ needs.plan.outputs.tree_sha }}"
-          if [ -n "$tree_sha" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" -o "$GITHUB_REF" = "refs/heads/mq/main" ]; then
-            printf '%s' "$GITHUB_SHA" | curl -fsS --max-time 10 -X PUT --data-binary @- \
-              "${CI_CACHE_URL}/verified-tree/${tree_sha}" >/dev/null 2>&1 || true
-          fi
-          echo "All Passage checks passed (tree $tree_sha, skip_check=${{ needs.plan.outputs.skip_check }})."
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/verified-tree-record@main
+        with:
+          tree_sha: ${{ needs.plan.outputs.tree_sha }}
+          ci_cache_url: ${{ env.CI_CACHE_URL }}
+          label: All Passage checks passed
+          skip_check: ${{ needs.plan.outputs.skip_check }}
