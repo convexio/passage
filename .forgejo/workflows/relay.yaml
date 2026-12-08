@@ -23,25 +23,44 @@ jobs:
     name: Build & Publish passage-relay
     runs-on: ci-kata
     container:
-      image: docker.io/library/rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:main-1092@sha256:4635cecf78fc8b1067e4eedbe8072a22a05bbdbeb12c06e3c61e1e6efb1f57e2
     env:
+      CI_CACHE_URL: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage
+      CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
+      CARGO_HOME: /tmp/cargo
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_PROFILE_RELEASE_STRIP: symbols
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      RUSTC_WRAPPER: /opt/rust-ci/bin/sccache
+      SCCACHE_WEBDAV_ENDPOINT: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage/sccache
+      SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
     steps:
       - name: Checkout repository
         uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
 
-      - name: Install crane
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/install-crane@main
-
       - name: Build and pack passage-relay
         run: |
           set -eu
+          mkdir -p "$CARGO_HOME"
+          lock_key="$(sha256sum cli/Cargo.lock | cut -c1-16)"
+          cargo_cache_url="${CI_CACHE_URL}/cargo-home/${lock_key}.tar.zst"
+          cargo_hit="0"
+          if curl -fsS --max-time 15 "$cargo_cache_url" | tar --zstd -xf - -C "$CARGO_HOME" 2>/dev/null; then
+            cargo_hit="1"
+          fi
+          sccache --zero-stats || true
           cd cli
           cargo test --locked -p passage-relay
           cargo build --locked --release -p passage-relay
+          sccache --show-stats || true
+          if [ "$cargo_hit" = "0" ]; then
+            tar --zstd -cf /tmp/cargo-home.tar.zst -C "$CARGO_HOME" registry 2>/dev/null \
+              && curl -fsS --max-time 30 -T /tmp/cargo-home.tar.zst "$cargo_cache_url" >/dev/null 2>&1 || true
+          fi
           mkdir -p ../.release/app
           cp target/release/passage-relay ../.release/app/
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=a+rX,go-w \
