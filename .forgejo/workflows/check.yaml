@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: passage-check-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/mq/main' }}
 
 env:
   CI_CACHE_URL: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage
