@@ -69,9 +69,6 @@ struct SplitBrowserView: View {
                     }
                     ToolbarItem(placement: .automatic) {
                         Menu("More", systemImage: "ellipsis") {
-                            Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
-                                remoteTransfer.showingScanner = true
-                            }
                             Button("Security Audit", systemImage: "checkmark.shield") { sheet = .audit }
                             Button("Keys", systemImage: "key") { sheet = .keys }
                             Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { sheet = .decryptFile }
@@ -283,7 +280,7 @@ private struct EntryListColumn: View {
             if !query.isEmpty, entries.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else if query.isEmpty, entries.isEmpty, !store.isLoading, !store.needsSetup {
-                ContentUnavailableView("No Passwords", systemImage: "tray", description: Text("This folder contains no .age files."))
+                ContentUnavailableView("No Passwords", systemImage: "tray", description: Text("This folder is empty."))
             }
         }
         .navigationTitle(title)

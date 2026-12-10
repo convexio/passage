@@ -6,7 +6,7 @@ To review without setup:
 1. On the welcome screen, tap "Try Demo Store".
 2. Passage creates a key for this device (Face ID/Touch ID/passcode prompt) and a sample store with 16 entries (passwords, one-time codes, and a passkey), encrypted to it.
 3. Open an entry (e.g. social/mastodon) to view the password and live one-time code, or open the "More" menu to run "Check for Breach", copy, edit, or create entries.
-4. Open the "More" menu in the main toolbar and choose "Security Audit" → "Run Security Audit" to test the on-device hygiene audit (finds weak passwords, missing 2FA hints, and single-recipient folders completely offline, with an optional toggle for Have I Been Pwned k-anonymity prefix checks).
+4. Open the "More" menu in the main toolbar and choose "Security Audit" → "Run Audit" to test the on-device hygiene audit (finds weak passwords, missing 2FA hints, and single-recipient folders completely offline, with an optional toggle for Have I Been Pwned k-anonymity prefix checks).
 
 AutoFill: Settings ▸ General ▸ AutoFill & Passwords ▸ enable Passage, then open a login page (for example https://mail.example.com is in the demo store) in Safari.
 
