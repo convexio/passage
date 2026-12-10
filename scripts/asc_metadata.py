@@ -2,7 +2,7 @@
 # /// script
 # dependencies = ["pyjwt", "cryptography", "requests"]
 # ///
-"""Pushes App Store metadata from AppStore/ to App Store Connect. Safe to rerun."""
+"""Pushes App Store metadata from AppStore/ to App Store Connect for all editable versions (iOS & macOS). Safe to rerun."""
 import re, sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from asc import api
@@ -22,6 +22,10 @@ def field(label):
 
 
 urls = dict(re.findall(r"^- (Support|Privacy Policy|Marketing) URL: (\S+)", META, re.M))
+
+api("PATCH", f"/v1/apps/{APP}", {"data": {"type": "apps", "id": APP, "attributes": {
+    "contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"}}})
+print("app: content rights declaration set")
 
 info = api("GET", f"/v1/apps/{APP}/appInfos")["data"][0]
 loc = api("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")["data"][0]
@@ -44,18 +48,30 @@ api("PATCH", f"/v1/ageRatingDeclarations/{age['id']}", {"data": {"type": "ageRat
     "attributes": {**{k: False for k in bools}, **{k: "NONE" for k in levels}}}})
 print("age rating: none of the categories apply")
 
-version = next(v for v in api("GET", f"/v1/apps/{APP}/appStoreVersions")["data"]
-               if v["attributes"]["appStoreState"] == "PREPARE_FOR_SUBMISSION")
-api("PATCH", f"/v1/appStoreVersions/{version['id']}", {"data": {"type": "appStoreVersions", "id": version["id"],
-    "attributes": {"copyright": "2026 Convexio GmbH"}}})
-vloc = next(l for l in api("GET", f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations")["data"]
-            if l["attributes"]["locale"] == "en-US")
-api("PATCH", f"/v1/appStoreVersionLocalizations/{vloc['id']}", {"data": {"type": "appStoreVersionLocalizations", "id": vloc["id"],
-    "attributes": {"description": section("Description"), "keywords": section("Keywords (100)"),
-                   "promotionalText": section("Promotional text (170)"), "supportUrl": urls["Support"],
-                   "marketingUrl": urls["Marketing"]}}})
-print(f"version {version['attributes']['versionString']}: description, keywords, promo text, URLs, copyright")
+versions = [v for v in api("GET", f"/v1/apps/{APP}/appStoreVersions")["data"]
+            if v["attributes"]["appStoreState"] == "PREPARE_FOR_SUBMISSION"]
+for version in versions:
+    platform = version["attributes"]["platform"]
+    api("PATCH", f"/v1/appStoreVersions/{version['id']}", {"data": {"type": "appStoreVersions", "id": version["id"],
+        "attributes": {"copyright": "2026 Convexio GmbH"}}})
+    vloc = next(l for l in api("GET", f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations")["data"]
+                if l["attributes"]["locale"] == "en-US")
+    api("PATCH", f"/v1/appStoreVersionLocalizations/{vloc['id']}", {"data": {"type": "appStoreVersionLocalizations", "id": vloc["id"],
+        "attributes": {"description": section("Description"), "keywords": section("Keywords (100)"),
+                       "promotionalText": section("Promotional text (170)"), "supportUrl": urls["Support"],
+                       "marketingUrl": urls["Marketing"]}}})
+    print(f"{platform} {version['attributes']['versionString']}: description, keywords, promo text, URLs, copyright")
 
-build = api("GET", "/v1/builds", params={"filter[app]": APP, "filter[processingState]": "VALID", "sort": "-uploadedDate", "limit": "1"})["data"][0]
-api("PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build", {"data": {"type": "builds", "id": build["id"]}})
-print(f"build {build['attributes']['version']} attached")
+    builds = api("GET", "/v1/builds", params={
+        "filter[app]": APP,
+        "filter[preReleaseVersion.platform]": platform,
+        "filter[processingState]": "VALID",
+        "sort": "-uploadedDate",
+        "limit": "1",
+    })["data"]
+    if builds:
+        build = builds[0]
+        api("PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build", {"data": {"type": "builds", "id": build["id"]}})
+        print(f"{platform}: build {build['attributes']['version']} ({build['id']}) attached")
+    else:
+        print(f"{platform}: no VALID build found yet")
