@@ -7,7 +7,7 @@
 	<!-- Background refresh of the git store (fetch/merge/push only, nothing decrypted). -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>de.nerdworks.passage.refresh</string>
+		<string>de.convexio.passage.refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
@@ -25,7 +25,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>de.nerdworks.passage.remote</string>
+			<string>de.convexio.passage.remote</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>passage</string>

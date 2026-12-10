@@ -209,9 +209,9 @@ CryptoKit.
 
 M8 status: built, needs a YubiKey to verify. yubikit-swift 1.4.0 (exact). "Add YubiKey" reads P-256 keys from the retired PIV slots (82–95, where age-plugin-yubikey creates them) and stores serial, slot, public key and whether a PIN is needed; recipients are `age1yubikey1…` and `age1tag1…`. Decryption picks the matching stanza from public data, asks for the PIN *before* the tap (the NFC sheet covers the app), then verifies PIN + ECDH in one NFC/USB-C session and feeds the result into the normal decrypt path. A YubiKey is only used when no Face ID key can open the file. Not available in AutoFill: CoreNFC isn't allowed in app extensions.
 
-M7 status: done. SSH recipients (`ssh-ed25519`, `ssh-rsa`) for encryption, verified with `age -d -i <ssh key>`. App Intents: Sync Passwords (background), Copy Password / Copy One-Time Code (foreground, device-unlock policy, Face ID), Open Password, Search Passwords, a `PasswordEntity` with search, four App Shortcuts. A `Controls` WidgetKit extension (`de.nerdworks.passage.controls`) offers Control Center buttons for Sync and Search.
+M7 status: done. SSH recipients (`ssh-ed25519`, `ssh-rsa`) for encryption, verified with `age -d -i <ssh key>`. App Intents: Sync Passwords (background), Copy Password / Copy One-Time Code (foreground, device-unlock policy, Face ID), Open Password, Search Passwords, a `PasswordEntity` with search, four App Shortcuts. A `Controls` WidgetKit extension (`de.convexio.passage.controls`) offers Control Center buttons for Sync and Search.
 
-M6 status: built; the iOS-side flow (enabling the provider in Settings, QuickType, Safari) needs a device. The `AutoFill` extension target (`de.nerdworks.passage.autofill`) handles passwords, one-time codes (iOS 18) and text insertion, with QuickType selections always going through Face ID. The AutoFill index holds only paths, domains, usernames and has-OTP flags: guessed from paths (`github.com/alice`), refined from entries the user decrypts, or all at once via Settings › Prepare AutoFill (one Face ID). Matching is on label boundaries (`github.com` ↔ `gist.github.com`, never `evilgithub.com`). No public suffix list yet. The picker UI is checked in the Simulator by hosting it in the app.
+M6 status: built; the iOS-side flow (enabling the provider in Settings, QuickType, Safari) needs a device. The `AutoFill` extension target (`de.convexio.passage.autofill`) handles passwords, one-time codes (iOS 18) and text insertion, with QuickType selections always going through Face ID. The AutoFill index holds only paths, domains, usernames and has-OTP flags: guessed from paths (`github.com/alice`), refined from entries the user decrypts, or all at once via Settings › Prepare AutoFill (one Face ID). Matching is on label boundaries (`github.com` ↔ `gist.github.com`, never `evilgithub.com`). No public suffix list yet. The picker UI is checked in the Simulator by hosting it in the app.
 
 G3 status: done for every store type (not only GitHub), via git commits rather than the Contents API. "Add This Device as Recipient" appends the matching form (classic or post-quantum) to every `.age-recipients`; readability is judged from stanza tags against the device's public key, without Face ID. Verified live: desktop-only store flagged, recipient committed as `age1tag` next to a classic desktop key, "0 of 3 readable" until a desktop re-encrypt, then everything decrypts.
 
@@ -276,7 +276,7 @@ Things `swift test` on the Mac can't cover:
 - **Distribution: App Store.** Consequences:
   - Export compliance: the app only uses standard algorithms (age = X25519/ML-KEM/ChaCha20-Poly1305), so it qualifies for the exemption. Set `ITSAppUsesNonExemptEncryption = NO` once this is confirmed.
   - Review notes must provide a demo store and a demo identity, because reviewers can't set up git or a desktop key. Ship a "Try with demo store" button in onboarding that generates a local store.
-  - App group, keychain access group and AutoFill capabilities on the paid team `D7DW22G9T5`. Bundle ID `de.nerdworks.passage`; extensions use `de.nerdworks.passage.<name>`, the App Group is `group.de.nerdworks.passage`, and the keychain access group is `D7DW22G9T5.de.nerdworks.passage.shared`.
+  - App group, keychain access group and AutoFill capabilities on the Convexio GmbH organization team `Q28WZY8P75`. Bundle ID `de.convexio.passage`; extensions use `de.convexio.passage.<name>`, the App Group is `group.de.convexio.passage`, and the keychain access group is `Q28WZY8P75.de.convexio.passage.shared`.
   - Licensing: adapted code from age-plugin-se (MIT) and the CCTV test vectors (CC0) need acknowledgements. libgit2 is GPLv2 with a linking exception, which is App Store compatible. libssh2 is BSD.
 - **Storage: both git and Files folder ship in v1** (§5).
 - **YubiKey ships in v1** (M8).
@@ -284,8 +284,8 @@ Things `swift test` on the Mac can't cover:
 
 ## 13. Release signing
 
-- `just testflight` archives and uploads with the App Store Connect API key `HMVYBQ5S6S` (App Manager; `.p8` in `~/Sync/iOS`, not in the repo) and a **local** Apple Distribution certificate in the login keychain, using the existing App Store provisioning profiles. `just upload` uploads an existing archive.
-- The App Manager key can't see certificates, so it can't create or regenerate profiles. When capabilities change (new entitlement, new extension), run one export with Xcode signed in (`just upload` without the key) to regenerate the profiles, or switch to an Admin-role key.
+- `just testflight` archives and uploads with the App Store Connect API key `3A599XK56K` (Admin; `.p8` in `~/Sync/iOS`, not in the repo, or via CI in `.forgejo/workflows/testflight.yaml`) and an Apple Distribution certificate in the keychain, using the App Store provisioning profiles. `just upload` uploads an existing archive.
+- With an Admin-role key (`3A599XK56K`), `xcodebuild -allowProvisioningUpdates` can also create/regenerate provisioning profiles automatically.
 - The first `codesign` use of the distribution key needs a GUI approval ("Always Allow") in a Terminal session.
 - Exports run with a system-only `PATH` (Homebrew's rsync breaks Xcode's packaging).
 

@@ -64,7 +64,7 @@ async fn healthz_aasa_and_landing_page() {
     let aasa: serde_json::Value = resp.json().await.unwrap();
     assert_eq!(
         aasa["applinks"]["details"][0]["appIDs"][0],
-        "D7DW22G9T5.de.nerdworks.passage"
+        "Q28WZY8P75.de.convexio.passage"
     );
     assert_eq!(aasa["applinks"]["details"][0]["components"][0]["/"], "/r");
 
