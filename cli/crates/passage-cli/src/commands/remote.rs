@@ -375,12 +375,10 @@ async fn post_session(
     req: &SessionCreateRequest,
 ) -> Result<()> {
     let url = format!("{}/v1/sessions", relay_base.trim_end_matches('/'));
-    let resp = client
-        .post(&url)
-        .json(req)
-        .send()
-        .await
-        .map_err(|e| CliError::msg(format!("Error: failed to contact relay {relay_base}: {e}")))?;
+    let resp =
+        client.post(&url).json(req).send().await.map_err(|e| {
+            CliError::msg(format!("Error: failed to contact relay {relay_base}: {e}"))
+        })?;
 
     if resp.status() != StatusCode::CREATED {
         return Err(CliError::msg(format!(

@@ -72,7 +72,10 @@ fn build_children(
                 });
             }
         } else if raw_name.ends_with(".age") {
-            let display = raw_name.strip_suffix(".age").unwrap_or(&raw_name).to_string();
+            let display = raw_name
+                .strip_suffix(".age")
+                .unwrap_or(&raw_name)
+                .to_string();
             if ancestor_matched || matches_terms(&display, filter_terms) {
                 nodes.push(Node {
                     name: display,
