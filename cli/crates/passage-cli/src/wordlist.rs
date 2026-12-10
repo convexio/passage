@@ -1,6 +1,7 @@
 //! Compact diceware-style wordlist for `passage generate --words <n>`.
 //! Selected for clarity, easy typing, and zero punctuation/homophone ambiguity.
 
+#[rustfmt::skip]
 pub const WORDS: &[&str] = &[
     "acorn", "agate", "alder", "amber", "anchor", "anise", "anvil", "apple",
     "apron", "arbor", "arrow", "aspen", "atlas", "attic", "audio", "autumn",

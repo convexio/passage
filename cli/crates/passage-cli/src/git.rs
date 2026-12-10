@@ -155,7 +155,11 @@ pub fn git_init_store(config: &Config, extra_args: &[String]) -> Result<()> {
     if !status.success() {
         return Err(CliError::msg("Error: git init failed."));
     }
-    let _ = git_add_and_commit(config, &config.store_dir, "Add current contents of password store.");
+    let _ = git_add_and_commit(
+        config,
+        &config.store_dir,
+        "Add current contents of password store.",
+    );
     configure_age_diff(config)?;
     Ok(())
 }
