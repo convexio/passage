@@ -1,5 +1,7 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
+
+use crate::audit::Severity;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -115,6 +117,9 @@ pub enum Commands {
         #[command(subcommand)]
         action: Option<RecipientsCommand>,
     },
+
+    /// Audit password store hygiene (reused/weak passwords, recipients, and opt-in breach checks)
+    Audit(AuditArgs),
 
     /// Initialize a new local age identity and password store
     Init {
@@ -360,6 +365,61 @@ pub struct PairArgs {
     pub timeout: u64,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum AuditSeverityArg {
+    Critical,
+    High,
+    Medium,
+    Low,
+    Info,
+}
+
+impl From<AuditSeverityArg> for Severity {
+    fn from(v: AuditSeverityArg) -> Self {
+        match v {
+            AuditSeverityArg::Critical => Severity::Critical,
+            AuditSeverityArg::High => Severity::High,
+            AuditSeverityArg::Medium => Severity::Medium,
+            AuditSeverityArg::Low => Severity::Low,
+            AuditSeverityArg::Info => Severity::Info,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct AuditArgs {
+    /// Optional subfolder or single entry path to audit
+    pub path: Option<String>,
+
+    /// Opt-in online breach check via Have I Been Pwned k-anonymity API (padded 5-char SHA-1 prefixes)
+    #[arg(short = 'b', long = "breach")]
+    pub breach: bool,
+
+    /// Custom HIBP-compatible range API base URL (implies --breach)
+    #[arg(
+        long = "hibp-url",
+        env = "PASSAGE_HIBP_URL",
+        conflicts_with = "offline"
+    )]
+    pub hibp_url: Option<String>,
+
+    /// Check passwords locally against a sorted HIBP SHA-1 dump file (zero network)
+    #[arg(long = "offline", value_name = "PATH", conflicts_with = "hibp_url")]
+    pub offline: Option<std::path::PathBuf>,
+
+    /// Omit informational missing-2FA / passkey hints
+    #[arg(long = "skip-2fa")]
+    pub skip_2fa: bool,
+
+    /// Output machine-readable JSON audit report
+    #[arg(long = "json")]
+    pub json: bool,
+
+    /// Exit with non-zero status if any finding meets or exceeds this severity
+    #[arg(long = "fail-on", value_enum)]
+    pub fail_on: Option<AuditSeverityArg>,
+}
+
 const KNOWN_SUBCOMMANDS: &[&str] = &[
     "show",
     "ls",
@@ -382,6 +442,7 @@ const KNOWN_SUBCOMMANDS: &[&str] = &[
     "git",
     "otp",
     "recipients",
+    "audit",
     "init",
     "ask",
     "pair",

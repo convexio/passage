@@ -58,7 +58,11 @@ impl Otp {
             }
             other => other,
         };
-        let digits = if (1..=10).contains(&digits) { digits } else { 6 };
+        let digits = if (1..=10).contains(&digits) {
+            digits
+        } else {
+            6
+        };
         Self {
             kind,
             secret,
@@ -301,6 +305,9 @@ mod tests {
 
         let entry2 = "pw\notpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP\n";
         let otp2 = Otp::parse_entry(entry2).unwrap();
-        assert_eq!(otp.code_at_unix(1_700_000_000), otp2.code_at_unix(1_700_000_000));
+        assert_eq!(
+            otp.code_at_unix(1_700_000_000),
+            otp2.code_at_unix(1_700_000_000)
+        );
     }
 }
