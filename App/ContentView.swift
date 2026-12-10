@@ -61,7 +61,7 @@ struct WelcomeView: View {
                     Button("Open Folder…", systemImage: "folder") { showingPicker = true }
                     Button("Clone Git Repository…", systemImage: "arrow.triangle.branch") { showingClone = true }
                     Button("Scan Terminal QR…", systemImage: "qrcode.viewfinder") { remoteTransfer.showingScanner = true }
-                    Button("Try Demo Store", systemImage: "sparkles") { store.openDemoStore(using: model) }
+                    Button("Try Demo Store", systemImage: "play.circle") { store.openDemoStore(using: model) }
                 }
                 Section {
                     NavigationLink {

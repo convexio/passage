@@ -16,7 +16,7 @@ struct SetUpStoreSection: View {
     var body: some View {
         if store.needsSetup {
             Section {
-                Label("This store is empty", systemImage: "sparkles")
+                Label("This store is empty", systemImage: "folder.badge.plus")
                     .font(.headline)
                 Text("Set it up as a new password store, encrypted to this device and a recovery key you keep somewhere safe.")
                     .font(.subheadline)

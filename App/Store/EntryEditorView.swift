@@ -100,7 +100,7 @@ struct EntryEditorView: View {
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
                     }
-                    Button("Generate…", systemImage: "wand.and.stars") { showingGenerator = true }
+                    Button("Generate…", systemImage: "die.face.5") { showingGenerator = true }
                 }
 
                 Section("Login") {
