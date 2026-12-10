@@ -65,12 +65,12 @@ impl Config {
     pub fn from_env() -> Self {
         let home = home_dir();
         let store_dir = env_path("PASSAGE_DIR").unwrap_or_else(|| home.join(".passage/store"));
-        let identities_file = env_path("PASSAGE_IDENTITIES_FILE")
-            .unwrap_or_else(|| home.join(".passage/identities"));
+        let identities_file =
+            env_path("PASSAGE_IDENTITIES_FILE").unwrap_or_else(|| home.join(".passage/identities"));
         let recipients_file = env_path("PASSAGE_RECIPIENTS_FILE");
         let recipients_env = env_nonempty("PASSAGE_RECIPIENTS");
-        let extensions_dir = env_path("PASSAGE_EXTENSIONS_DIR")
-            .unwrap_or_else(|| home.join(".passage/extensions"));
+        let extensions_dir =
+            env_path("PASSAGE_EXTENSIONS_DIR").unwrap_or_else(|| home.join(".passage/extensions"));
         let enable_extensions = env::var("PASSWORD_STORE_ENABLE_EXTENSIONS")
             .map(|v| v == "true")
             .unwrap_or(false);
@@ -88,8 +88,8 @@ impl Config {
             .unwrap_or_else(|| DEFAULT_CHARACTER_SET.to_string());
         let character_set_no_symbols = env_nonempty("PASSWORD_STORE_CHARACTER_SET_NO_SYMBOLS")
             .unwrap_or_else(|| DEFAULT_CHARACTER_SET_NO_SYMBOLS.to_string());
-        let x_selection = env_nonempty("PASSWORD_STORE_X_SELECTION")
-            .unwrap_or_else(|| "clipboard".to_string());
+        let x_selection =
+            env_nonempty("PASSWORD_STORE_X_SELECTION").unwrap_or_else(|| "clipboard".to_string());
         let umask = env::var("PASSWORD_STORE_UMASK")
             .ok()
             .and_then(|v| u32::from_str_radix(v.trim().trim_start_matches('0'), 8).ok())

@@ -186,8 +186,13 @@ pub fn atomic_write(dest: &Path, data: &[u8]) -> Result<()> {
     set_mode_600(tmp.path())?;
     tmp.write_all(data)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(dest)
-        .map_err(|e| CliError::msg(format!("Error: failed to persist {}: {}", dest.display(), e.error)))?;
+    tmp.persist(dest).map_err(|e| {
+        CliError::msg(format!(
+            "Error: failed to persist {}: {}",
+            dest.display(),
+            e.error
+        ))
+    })?;
     set_mode_600(dest)?;
     Ok(())
 }
@@ -197,9 +202,7 @@ pub fn detect_store_mode(config: &Config) -> Result<String> {
     let recips = load_recipients(config, Path::new(""))?;
     let refs: Vec<&dyn AgeRecipient> = recips.iter().map(|r| r.as_ref()).collect();
     passage_age::check_recipients_compatibility(&refs)?;
-    let is_pq = recips
-        .iter()
-        .any(|r| r.labels().contains("postquantum"));
+    let is_pq = recips.iter().any(|r| r.labels().contains("postquantum"));
     Ok(if is_pq { "pq" } else { "classic" }.to_string())
 }
 
@@ -232,7 +235,10 @@ impl SecureTempDir {
     fn choose_base() -> (PathBuf, bool) {
         let shm = Path::new("/dev/shm");
         if shm.is_dir() {
-            if let Ok(test) = tempfile::Builder::new().prefix(".passage-probe.").tempfile_in(shm) {
+            if let Ok(test) = tempfile::Builder::new()
+                .prefix(".passage-probe.")
+                .tempfile_in(shm)
+            {
                 drop(test);
                 return (shm.to_path_buf(), true);
             }
@@ -320,8 +326,13 @@ fn external_age_encrypt(
     if !status.success() {
         return Err(CliError::msg("Password encryption aborted."));
     }
-    tmp.persist(dest_file)
-        .map_err(|e| CliError::msg(format!("Error: failed to save {}: {}", dest_file.display(), e.error)))?;
+    tmp.persist(dest_file).map_err(|e| {
+        CliError::msg(format!(
+            "Error: failed to save {}: {}",
+            dest_file.display(),
+            e.error
+        ))
+    })?;
     set_mode_600(dest_file)?;
     Ok(())
 }

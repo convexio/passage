@@ -96,7 +96,10 @@ fn set_clipboard_secret(secret: &str, selection: &str) -> Result<()> {
     Ok(())
 }
 
-fn get_clipboard_text(cb: &mut arboard::Clipboard, selection: &str) -> std::result::Result<String, arboard::Error> {
+fn get_clipboard_text(
+    cb: &mut arboard::Clipboard,
+    selection: &str,
+) -> std::result::Result<String, arboard::Error> {
     #[cfg(target_os = "linux")]
     {
         use arboard::{GetExtLinux, LinuxClipboardKind};
@@ -114,7 +117,10 @@ fn get_clipboard_text(cb: &mut arboard::Clipboard, selection: &str) -> std::resu
     }
 }
 
-fn clear_clipboard(cb: &mut arboard::Clipboard, selection: &str) -> std::result::Result<(), arboard::Error> {
+fn clear_clipboard(
+    cb: &mut arboard::Clipboard,
+    selection: &str,
+) -> std::result::Result<(), arboard::Error> {
     #[cfg(target_os = "linux")]
     {
         use arboard::{ClearExtLinux, LinuxClipboardKind};

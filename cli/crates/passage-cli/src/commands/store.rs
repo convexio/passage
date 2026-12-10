@@ -17,8 +17,8 @@ use zeroize::Zeroize;
 use crate::cli::{GenerateArgs, InsertArgs, RecipientsCommand, ShowArgs};
 use crate::clipboard::copy_to_clipboard;
 use crate::config::{
-    check_sneaky_path, local_hostname, set_mode_600, today_iso, use_color, yesno, CliError,
-    Config, Result,
+    check_sneaky_path, local_hostname, set_mode_600, today_iso, use_color, yesno, CliError, Config,
+    Result,
 };
 use crate::crypto::{
     atomic_write, decrypt_file_with, encrypt_to_file, find_recipients_file, has_plugin_identity,
@@ -217,7 +217,9 @@ fn parse_grep_args(args: &[String]) -> Result<GrepOpts> {
     }
 
     if opts.patterns.is_empty() {
-        return Err(CliError::msg("Usage: passage grep [GREPOPTIONS] search-string"));
+        return Err(CliError::msg(
+            "Usage: passage grep [GREPOPTIONS] search-string",
+        ));
     }
     Ok(opts)
 }
@@ -273,7 +275,11 @@ pub fn cmd_grep(config: &Config, args: &[String]) -> Result<()> {
         for (idx, raw_line) in text.lines().enumerate() {
             let line = raw_line.trim_end_matches('\r');
             let is_match = re.is_match(line);
-            let keep = if opts.invert_match { !is_match } else { is_match };
+            let keep = if opts.invert_match {
+                !is_match
+            } else {
+                is_match
+            };
             if keep {
                 match_count += 1;
                 if opts.files_with_matches || opts.count_only {
@@ -350,7 +356,12 @@ pub fn cmd_insert(config: &Config, args: InsertArgs) -> Result<()> {
     }
 
     let passfile = config.entry_file(path);
-    if !args.force && passfile.exists() && !yesno(&format!("An entry already exists for {path}. Overwrite it?"))? {
+    if !args.force
+        && passfile.exists()
+        && !yesno(&format!(
+            "An entry already exists for {path}. Overwrite it?"
+        ))?
+    {
         return Err(CliError::msg("Aborted."));
     }
 
@@ -535,7 +546,9 @@ pub fn cmd_generate(config: &Config, args: GenerateArgs) -> Result<()> {
     } else {
         let length = args.length.unwrap_or(config.generated_length);
         if length == 0 {
-            return Err(CliError::msg("Error: pass-length must be greater than zero."));
+            return Err(CliError::msg(
+                "Error: pass-length must be greater than zero.",
+            ));
         }
         let spec = if args.no_symbols {
             &config.character_set_no_symbols
@@ -544,7 +557,9 @@ pub fn cmd_generate(config: &Config, args: GenerateArgs) -> Result<()> {
         };
         let alphabet = expand_charset(spec);
         if alphabet.is_empty() {
-            return Err(CliError::msg("Error: character set expanded to zero characters."));
+            return Err(CliError::msg(
+                "Error: character set expanded to zero characters.",
+            ));
         }
         generate_random_string(&alphabet, length)
     };
@@ -793,7 +808,11 @@ pub fn cmd_rm(config: &Config, recursive: bool, force: bool, pass_name: &str) ->
         )));
     }
 
-    if !force && !yesno(&format!("Are you sure you would like to delete {pass_name}?"))? {
+    if !force
+        && !yesno(&format!(
+            "Are you sure you would like to delete {pass_name}?"
+        ))?
+    {
         return Err(CliError::msg("Aborted."));
     }
 
@@ -822,7 +841,9 @@ pub fn cmd_mv_cp(
     let old_trimmed = old_name.trim_matches('/');
     let new_trimmed = new_name.trim_start_matches('/');
     if old_trimmed.is_empty() || new_trimmed.trim_matches('/').is_empty() {
-        return Err(CliError::msg("Error: source and destination paths must not be empty."));
+        return Err(CliError::msg(
+            "Error: source and destination paths must not be empty.",
+        ));
     }
 
     let old_file = config.entry_file(old_trimmed);
@@ -1202,7 +1223,8 @@ pub fn cmd_init(config: &Config, classic: bool, no_git: bool, recovery: bool) ->
     if let Some(parent) = config.identities_file.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut id_content = format!("# created: {today}\n# public key: {public_line}\n{secret_line}\n");
+    let mut id_content =
+        format!("# created: {today}\n# public key: {public_line}\n{secret_line}\n");
     atomic_write(&config.identities_file, id_content.as_bytes())?;
     id_content.zeroize();
 

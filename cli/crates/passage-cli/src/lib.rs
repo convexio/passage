@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod cli;
 pub mod clipboard;
 pub mod commands;
@@ -85,6 +86,7 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
             pass_name,
         } => store::cmd_otp(&config, clip, qrcode, &pass_name),
         Commands::Recipients { action } => store::cmd_recipients(&config, action),
+        Commands::Audit(args) => commands::audit::cmd_audit(&config, args),
         Commands::Init {
             classic,
             no_git,
