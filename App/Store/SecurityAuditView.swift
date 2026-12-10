@@ -36,7 +36,7 @@ struct SecurityAuditView: View {
                         }
                     } else {
                         Label(
-                            report == nil ? "Run Security Audit" : "Run Audit Again",
+                            report == nil ? "Run Audit" : "Run Again",
                             systemImage: "checkmark.shield"
                         )
                     }
@@ -44,9 +44,9 @@ struct SecurityAuditView: View {
                 .disabled(isRunning || store.store == nil)
             } footer: {
                 if checkBreaches {
-                    Text("Local checks (reused, weak, missing 2FA, recipients) run on-device. Breach checking sends only padded 5-character SHA-1 hash prefixes to Have I Been Pwned (api.pwnedpasswords.com). Passwords are never transmitted or stored.")
+                    Text("Sends a 5-character hash prefix of each password to Have I Been Pwned. Passwords never leave this device.")
                 } else {
-                    Text("Runs 100% on-device with zero network traffic: checks reused passwords, weak passwords, missing 2FA/passkeys, and .age-recipients health.")
+                    Text("Checks for reused or weak passwords, missing 2FA, and recipient issues on this device.")
                 }
             }
 
@@ -62,49 +62,34 @@ struct SecurityAuditView: View {
 
                 if report.yubiKeySkipped > 0 {
                     Section {
-                        Label {
-                            Text("\(report.yubiKeySkipped) YubiKey-only \(report.yubiKeySkipped == 1 ? "entry was" : "entries were") skipped to avoid repeated hardware taps.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } icon: {
-                            Image(systemName: "key.radiowaves.forward")
-                                .foregroundStyle(.orange)
-                        }
+                        Text("\(report.yubiKeySkipped) YubiKey-only \(report.yubiKeySkipped == 1 ? "entry" : "entries") skipped.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
                 findingsSection(
                     title: "Breached Passwords",
-                    findings: report.findings(of: .breachedPassword),
-                    tint: .red,
-                    icon: "exclamationmark.shield.fill"
+                    findings: report.findings(of: .breachedPassword)
                 )
                 findingsSection(
                     title: "Weak Passwords",
-                    findings: report.findings(of: .veryWeakPassword) + report.findings(of: .weakPassword),
-                    tint: .orange,
-                    icon: "lock.open.trianglebadge.exclamationmark"
+                    findings: report.findings(of: .veryWeakPassword) + report.findings(of: .weakPassword)
                 )
                 findingsSection(
                     title: "Reused Passwords",
-                    findings: report.findings(of: .reusedPassword),
-                    tint: .orange,
-                    icon: "doc.on.doc"
+                    findings: report.findings(of: .reusedPassword)
                 )
                 findingsSection(
                     title: "Recipients & Access",
                     findings: report.findings(of: .invalidRecipients)
                         + report.findings(of: .incompatibleRecipients)
                         + report.findings(of: .singleRecipient)
-                        + report.findings(of: .unreadableEntry),
-                    tint: .yellow,
-                    icon: "person.2.badge.gearshape"
+                        + report.findings(of: .unreadableEntry)
                 )
                 findingsSection(
                     title: "No 2FA or Passkey",
-                    findings: report.findings(of: .missingSecondFactor),
-                    tint: .secondary,
-                    icon: "key.viewfinder"
+                    findings: report.findings(of: .missingSecondFactor)
                 )
             }
         }
@@ -122,22 +107,22 @@ struct SecurityAuditView: View {
     private func summarySection(_ report: AuditReport) -> some View {
         Section("Summary") {
             if report.isClean {
-                Label("No issues found", systemImage: "checkmark.seal.fill")
+                Label("No issues found", systemImage: "checkmark.circle")
                     .foregroundStyle(.green)
                     .font(.headline)
             } else {
                 HStack(spacing: 16) {
                     if report.criticalCount > 0 {
-                        statPill(count: report.criticalCount, label: "Critical", tint: .red)
+                        severityCount(count: report.criticalCount, label: "Critical", tint: .red)
                     }
                     if report.highCount > 0 {
-                        statPill(count: report.highCount, label: "High", tint: .orange)
+                        severityCount(count: report.highCount, label: "High", tint: .orange)
                     }
                     if report.mediumCount > 0 {
-                        statPill(count: report.mediumCount, label: "Medium", tint: .yellow)
+                        severityCount(count: report.mediumCount, label: "Medium", tint: .orange)
                     }
                     if report.infoCount > 0 {
-                        statPill(count: report.infoCount, label: "Info", tint: .secondary)
+                        severityCount(count: report.infoCount, label: "Info", tint: .secondary)
                     }
                 }
                 .padding(.vertical, 4)
@@ -145,11 +130,13 @@ struct SecurityAuditView: View {
 
             LabeledContent("Entries Scanned", value: report.entriesScanned, format: .number)
             LabeledContent("Passwords Audited", value: report.passwordsAudited, format: .number)
-            LabeledContent("Breach Check", value: report.breachCheckPerformed ? "Have I Been Pwned" : "Off (Local Only)")
+            if report.breachCheckPerformed {
+                LabeledContent("Breach Check", value: "Have I Been Pwned")
+            }
         }
     }
 
-    private func statPill(count: Int, label: String, tint: Color) -> some View {
+    private func severityCount(count: Int, label: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(count, format: .number)
                 .font(.title3.bold().monospacedDigit())
@@ -163,18 +150,16 @@ struct SecurityAuditView: View {
     @ViewBuilder
     private func findingsSection(
         title: String,
-        findings: [AuditFinding],
-        tint: Color,
-        icon: String
+        findings: [AuditFinding]
     ) -> some View {
         if !findings.isEmpty {
             Section(title) {
                 ForEach(findings) { finding in
                     if finding.kind == .reusedPassword && finding.relatedEntries.count > 1 {
                         VStack(alignment: .leading, spacing: 6) {
-                            Label(finding.message, systemImage: icon)
+                            Text(finding.message)
                                 .font(.subheadline.bold())
-                                .foregroundStyle(tint)
+                                .foregroundStyle(.orange)
                             ForEach(finding.relatedEntries) { entry in
                                 Button {
                                     onSelectEntry(entry)
@@ -197,21 +182,19 @@ struct SecurityAuditView: View {
                         Button {
                             onSelectEntry(entry)
                         } label: {
-                            findingRow(finding: finding, tint: tint, icon: icon, showChevron: true)
+                            findingRow(finding: finding, showChevron: true)
                         }
                         .tint(.primary)
                     } else {
-                        findingRow(finding: finding, tint: tint, icon: icon, showChevron: false)
+                        findingRow(finding: finding, showChevron: false)
                     }
                 }
             }
         }
     }
 
-    private func findingRow(finding: AuditFinding, tint: Color, icon: String, showChevron: Bool) -> some View {
+    private func findingRow(finding: AuditFinding, showChevron: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text(finding.target == "." ? "Store Root" : finding.target)
                     .font(.subheadline.bold())

@@ -189,12 +189,14 @@ struct MenuBarQuickView: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let password = entry.password, !password.isEmpty {
                         quickCopyRow(label: "Password", display: String(repeating: "•", count: 12), value: password, secret: true)
+                        Divider()
                     }
                     if let username = entry.username {
                         quickCopyRow(label: "Username", display: username, value: username)
+                        Divider()
                     }
                     if let otp = entry.otp {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -202,12 +204,12 @@ struct MenuBarQuickView: View {
                             let formatted = code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code
                             quickCopyRow(label: "One-Time Code", display: formatted, value: code, secret: true)
                         }
+                        Divider()
                     }
                     if let url = entry.url {
                         quickCopyRow(label: "Website", display: url, value: url)
                     }
                 }
-                .padding(10)
             }
 
             if let copied {
@@ -243,8 +245,9 @@ struct MenuBarQuickView: View {
                 Image(systemName: "doc.on.doc")
                     .foregroundStyle(.secondary)
             }
-            .padding(8)
-            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
