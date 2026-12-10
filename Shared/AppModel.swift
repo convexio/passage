@@ -176,6 +176,63 @@ final class AppModel {
         return learned
     }
 
+    /// Decrypts readable entries in one unlock session and runs local hygiene + optional HIBP k-anonymity audit.
+    func auditStore(
+        store: StoreModel,
+        checkBreaches: Bool,
+        breachChecker: BreachChecker = BreachChecker(),
+        onProgress: ((Int, Int) -> Void)? = nil
+    ) async throws -> AuditReport {
+        guard let local = store.store else {
+            return StoreAudit.evaluate(entries: [])
+        }
+        let entries = store.snapshot.entries
+        let unlocked = try await identityStore.unlockAll(
+            sessions: sessions,
+            reason: String(localized: "Unlock your keys to run a security audit")
+        )
+        let hasYubiKey = identities.contains { $0.yubiKey != nil }
+
+        var audited: [AuditedEntry] = []
+        var unreadable: [EntryPath] = []
+        var yubiKeySkipped = 0
+
+        for (idx, path) in entries.enumerated() {
+            onProgress?(idx + 1, entries.count)
+            guard let data = try? await local.read(path) else {
+                unreadable.append(path)
+                continue
+            }
+            if let plaintext = try? Age.decrypt(data, identities: unlocked) {
+                let text = String(decoding: plaintext, as: UTF8.self)
+                audited.append(AuditedEntry(path: path, entry: Entry(text)))
+            } else if hasYubiKey,
+                let header = try? Age.header(of: data),
+                header.stanzas.contains(where: { $0.type == "piv-p256" })
+            {
+                yubiKeySkipped += 1
+            } else {
+                unreadable.append(path)
+            }
+        }
+
+        let recipientFindings = await StoreAudit.auditRecipients(in: local)
+        var breachCounts: [String: Int] = [:]
+        if checkBreaches {
+            let hashes = StoreAudit.passwordSHA1Hashes(in: audited)
+            breachCounts = try await breachChecker.check(sha1Hashes: hashes)
+        }
+
+        return StoreAudit.evaluate(
+            entries: audited,
+            unreadable: unreadable,
+            yubiKeySkipped: yubiKeySkipped,
+            recipientFindings: recipientFindings,
+            breachCounts: breachCounts,
+            breachCheckPerformed: checkBreaches
+        )
+    }
+
     func lock() {
         sessions.lock()
         lockRevision += 1

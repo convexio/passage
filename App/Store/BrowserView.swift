@@ -9,6 +9,7 @@ enum Route: Hashable {
     case identity(StoredIdentity)
     case settings
     case decryptFile
+    case audit
 }
 
 /// The store: a split view on macOS and iPad (regular width), a navigation stack on iPhone.
@@ -72,6 +73,7 @@ struct StackBrowserView: View {
                         Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
                             remoteTransfer.showingScanner = true
                         }
+                        Button("Security Audit", systemImage: "checkmark.shield") { path.append(Route.audit) }
                         Button("Keys", systemImage: "key") { path.append(Route.keys) }
                         Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { path.append(Route.decryptFile) }
                         Button("Settings", systemImage: "gear") { path.append(Route.settings) }
@@ -108,6 +110,7 @@ struct StackBrowserView: View {
                 case .identity(let identity): IdentityDetailView(identity: identity)
                 case .settings: SettingsView()
                 case .decryptFile: DecryptFileView()
+                case .audit: SecurityAuditView { path.append(Route.entry($0)) }
                 }
             }
         }
