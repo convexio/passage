@@ -2,18 +2,20 @@
 # /// script
 # dependencies = ["pyjwt", "cryptography", "requests"]
 # ///
-"""Sets the price (base territory Germany) and availability. Usage: asc_pricing.py 1.99"""
+"""Sets the price (base territory Germany, default Free) and availability. Usage: asc_pricing.py [0.0]"""
+from decimal import Decimal
 import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from asc import api
 
 APP = "6845582013"
-PRICE = sys.argv[1] if len(sys.argv) > 1 else "1.99"
+RAW_PRICE = sys.argv[1] if len(sys.argv) > 1 else "0.0"
+TARGET_PRICE = Decimal("0") if RAW_PRICE.lower() == "free" else Decimal(RAW_PRICE)
 # Mainland China needs an ICP filing for new apps.
 EXCLUDED = {"CHN"}
 
 points = api("GET", f"/v1/apps/{APP}/appPricePoints", params={"filter[territory]": "DEU", "limit": "200"})["data"]
-point = next(p for p in points if p["attributes"]["customerPrice"] == PRICE)
+point = next(p for p in points if Decimal(p["attributes"]["customerPrice"]) == TARGET_PRICE)
 api("POST", "/v1/appPriceSchedules", {
     "data": {"type": "appPriceSchedules", "relationships": {
         "app": {"data": {"type": "apps", "id": APP}},
@@ -21,7 +23,11 @@ api("POST", "/v1/appPriceSchedules", {
         "manualPrices": {"data": [{"type": "appPrices", "id": "${price}"}]}}},
     "included": [{"type": "appPrices", "id": "${price}", "attributes": {"startDate": None},
                   "relationships": {"appPricePoint": {"data": {"type": "appPricePoints", "id": point["id"]}}}}]})
-print(f"price: EUR {PRICE} in Germany (proceeds {point['attributes']['proceeds']}), other territories equalized")
+customer_price = point["attributes"]["customerPrice"]
+if TARGET_PRICE == 0:
+    print("price: Free (EUR 0.0) in Germany, other territories equalized")
+else:
+    print(f"price: EUR {customer_price} in Germany (proceeds {point['attributes']['proceeds']}), other territories equalized")
 
 territories = [t["id"] for t in api("GET", "/v1/territories", params={"limit": "200"})["data"]]
 available = [t for t in territories if t not in EXCLUDED]
