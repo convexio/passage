@@ -232,13 +232,13 @@ public enum PasswordStrengthEvaluator {
     }
 
     private static func asciiLowercased(_ s: String) -> String {
-        String(s.unicodeScalars.map { scalar in
+        String(String.UnicodeScalarView(s.unicodeScalars.map { scalar in
             if scalar.value >= 65 && scalar.value <= 90 {
                 UnicodeScalar(scalar.value + 32)!
             } else {
                 scalar
             }
-        })
+        }))
     }
 
     private static func stripCommonAffixes(_ lower: String) -> String {
