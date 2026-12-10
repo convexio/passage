@@ -70,9 +70,9 @@ testflight-ci:
     mkdir -p .build
     rm -rf .build/Passage.xcarchive .build/export
     xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=iOS' \
-        -xcconfig Config/Release-CI.xcconfig \
+        -xcconfig Config/Release-CI.xcconfig ${KEYCHAIN_PATH:+CODE_SIGN_KEYCHAIN=$KEYCHAIN_PATH} \
         -archivePath .build/Passage.xcarchive -derivedDataPath .build/xcode-archive archive {{asc_auth}} > .build/archive.log 2>&1 \
-        || (grep -E ": error: " .build/archive.log | sort -u; exit 1)
+        || (grep -E "(^| )error:|FAILED|errSec|CodeSign|codesign|Provisioning" .build/archive.log | tail -n 80; echo "--- tail of .build/archive.log ---"; tail -n 40 .build/archive.log; exit 1)
     env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage.xcarchive -exportPath .build/export \
         -exportOptionsPlist Config/ExportOptions-iOS-CI.plist {{asc_auth}}
 
@@ -81,9 +81,9 @@ testflight-mac-ci:
     mkdir -p .build
     rm -rf .build/Passage-macOS.xcarchive .build/export-mac
     xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=macOS' \
-        -xcconfig Config/Release-CI.xcconfig \
+        -xcconfig Config/Release-CI.xcconfig ${KEYCHAIN_PATH:+CODE_SIGN_KEYCHAIN=$KEYCHAIN_PATH} \
         -archivePath .build/Passage-macOS.xcarchive -derivedDataPath .build/xcode-archive-mac archive {{asc_auth}} > .build/archive-mac.log 2>&1 \
-        || (grep -E ": error: " .build/archive-mac.log | sort -u; exit 1)
+        || (grep -E "(^| )error:|FAILED|errSec|CodeSign|codesign|Provisioning" .build/archive-mac.log | tail -n 80; echo "--- tail of .build/archive-mac.log ---"; tail -n 40 .build/archive-mac.log; exit 1)
     env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage-macOS.xcarchive -exportPath .build/export-mac \
         -exportOptionsPlist Config/ExportOptions-macOS-CI.plist {{asc_auth}}
 
