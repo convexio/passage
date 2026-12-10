@@ -17,10 +17,12 @@ Prebuilt static binaries for Linux (`musl`), macOS, and Windows are also publish
 ### Quick Start
 
 ```sh
-passage init                # create a new post-quantum store in ~/.passage/store
-passage pair                # pair this machine with Passage on iPhone/Mac via QR
-passage ask prod/db         # fetch a one-time secret on an unconfigured host via QR
-passage ask --otp github    # fetch a one-time TOTP code via QR
+passage init                       # create a new post-quantum store in ~/.passage/store
+passage pair                       # pair this machine with Passage on iPhone/Mac via QR
+passage ask prod/db                # fetch a one-time secret on an unconfigured host via QR
+passage ask --otp github           # fetch a one-time TOTP code via QR
+passage audit                      # offline hygiene audit (add --breach or --offline <hibp.txt>)
+passage recipients revoke <key>    # offboard a key, re-encrypt affected entries & list rotations
 ```
 
 ## Layout
