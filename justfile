@@ -38,14 +38,15 @@ screenshot name *args:
     scripts/sim-screenshot.sh {{name}} {{args}}
 
 # App Store Connect API key for uploads (not secret: key ID and issuer; the .p8 stays outside the repo)
-asc_key_path := env("ASC_KEY_PATH", env("HOME") / "Sync/iOS/AuthKey_HMVYBQ5S6S.p8")
-asc_key_id := env("ASC_KEY_ID", "HMVYBQ5S6S")
-asc_issuer_id := env("ASC_ISSUER_ID", "2aa57469-108d-4a05-a985-2e8965478c99")
+asc_key_path := env("ASC_KEY_PATH", env("HOME") / "Sync/iOS/AuthKey_3A599XK56K.p8")
+asc_key_id := env("ASC_KEY_ID", "3A599XK56K")
+asc_issuer_id := env("ASC_ISSUER_ID", "d0b42cf4-c835-4b8d-9dcf-6d73d02d3ef5")
 asc_auth := "-authenticationKeyPath '" + asc_key_path + "' -authenticationKeyID " + asc_key_id + " -authenticationKeyIssuerID " + asc_issuer_id
 
 # Archive a Release build and upload it to App Store Connect / TestFlight. Needs an Apple
 # Distribution certificate in the login keychain; signing and upload use the API key.
 testflight:
+    mkdir -p .build
     rm -rf .build/Passage.xcarchive .build/export
     xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=iOS' \
         -archivePath .build/Passage.xcarchive -derivedDataPath .build/xcode-archive archive -allowProvisioningUpdates {{asc_auth}} > .build/archive.log 2>&1 \
@@ -56,6 +57,7 @@ testflight:
 
 # Archive a macOS Release build and upload it to App Store Connect / TestFlight.
 testflight-mac:
+    mkdir -p .build
     rm -rf .build/Passage-macOS.xcarchive .build/export-mac
     xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=macOS' \
         -archivePath .build/Passage-macOS.xcarchive -derivedDataPath .build/xcode-archive-mac archive -allowProvisioningUpdates {{asc_auth}} > .build/archive-mac.log 2>&1 \
