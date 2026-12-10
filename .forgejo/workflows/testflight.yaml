@@ -69,9 +69,11 @@ jobs:
           export ASC_KEY_ID="$APPLE_ASC_KEY_ID"
           export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
 
+          python3 scripts/asc_profiles.py
+
           if [ "$PLATFORM" = "ios" ] || [ "$PLATFORM" = "both" ]; then
-            just testflight
+            just testflight-ci
           fi
           if [ "$PLATFORM" = "macos" ] || [ "$PLATFORM" = "both" ]; then
-            just testflight-mac
+            just testflight-mac-ci
           fi
