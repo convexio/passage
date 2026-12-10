@@ -1,3 +1,4 @@
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,7 +25,9 @@ use crate::crypto::{
     atomic_write, decrypt_file_with, encrypt_to_file, find_recipients_file, has_plugin_identity,
     load_identities, resolve_recipient_source, SecureTempDir,
 };
-use crate::git::{git_add_and_commit, git_init_store, git_rm_and_commit};
+use crate::git::{
+    find_git_dir, git_add_all_and_commit, git_add_and_commit, git_init_store, git_rm_and_commit,
+};
 use crate::otp::Otp;
 use crate::qr_render::render_qr;
 use crate::tree::print_tree;
@@ -1172,7 +1175,313 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
             }
             Ok(())
         }
+        RecipientsCommand::Revoke {
+            dry_run,
+            no_reencrypt,
+            json,
+            recipient,
+        } => cmd_recipients_revoke(config, &recipient, dry_run, no_reencrypt, json),
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RevokeReport {
+    pub dry_run: bool,
+    pub revoked_recipient: String,
+    pub revoked_kind: String,
+    pub revoked_labels: Vec<String>,
+    pub affected_folders: Vec<String>,
+    pub reencrypted_count: usize,
+    pub entries_to_rotate: Vec<String>,
+    pub git_history_warning: bool,
+}
+
+fn collect_recipients_files(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let walker = WalkDir::new(root).follow_links(false).into_iter();
+    for entry in walker.filter_entry(|e| {
+        let name = e.file_name().to_string_lossy();
+        name != ".git" && name != ".extensions"
+    }) {
+        let Ok(entry) = entry else { continue };
+        if entry.file_type().is_file() && entry.file_name() == ".age-recipients" {
+            out.push(entry.path().to_path_buf());
+        }
+    }
+    out.sort();
+    out
+}
+
+fn cmd_recipients_revoke(
+    config: &Config,
+    needle: &str,
+    dry_run: bool,
+    no_reencrypt: bool,
+    json: bool,
+) -> Result<()> {
+    if !config.store_dir.is_dir() {
+        return Err(CliError::msg("Error: password store is empty."));
+    }
+    let needle = needle.trim();
+    if needle.is_empty() {
+        return Err(CliError::msg(
+            "Error: recipient to revoke must not be empty.",
+        ));
+    }
+
+    let all_rf = collect_recipients_files(&config.store_dir);
+    if all_rf.is_empty() {
+        return Err(CliError::msg(format!(
+            "Error: no .age-recipients files found in {}.",
+            config.store_dir.display()
+        )));
+    }
+
+    // 1. Resolve an unambiguous canonical recipient across all `.age-recipients` files.
+    let mut matched_recipients: BTreeSet<String> = BTreeSet::new();
+    let mut file_contents: Vec<(PathBuf, String)> = Vec::with_capacity(all_rf.len());
+    for rf in &all_rf {
+        let contents = fs::read_to_string(rf)?;
+        for line in contents.lines() {
+            let l = line.trim();
+            if l.is_empty() || l.starts_with('#') {
+                continue;
+            }
+            if l == needle || l.contains(needle) {
+                matched_recipients.insert(l.to_string());
+            }
+        }
+        file_contents.push((rf.clone(), contents));
+    }
+
+    if matched_recipients.is_empty() {
+        return Err(CliError::msg(format!(
+            "Error: no recipient matching '{needle}' found in any .age-recipients file."
+        )));
+    }
+    if matched_recipients.len() > 1 {
+        let choices: Vec<String> = matched_recipients.into_iter().collect();
+        return Err(CliError::msg(format!(
+            "Error: '{needle}' matches {} distinct recipients ({}); provide a more specific string.",
+            choices.len(),
+            choices.join(", ")
+        )));
+    }
+    let target_recipient = matched_recipients.into_iter().next().unwrap();
+
+    // 2. Plan edits for every `.age-recipients` containing `target_recipient`, ensuring none become empty.
+    let mut planned_writes: Vec<(PathBuf, String, String)> = Vec::new();
+    let mut labels_set: BTreeSet<String> = BTreeSet::new();
+
+    for (rf, contents) in &file_contents {
+        let lines: Vec<&str> = contents.lines().collect();
+        let mut drop_indices: HashSet<usize> = HashSet::new();
+        let mut found = false;
+
+        for (idx, line) in lines.iter().enumerate() {
+            if line.trim() == target_recipient {
+                found = true;
+                drop_indices.insert(idx);
+                if idx > 0 {
+                    let prev = lines[idx - 1].trim();
+                    if let Some(comment) = prev.strip_prefix('#') {
+                        drop_indices.insert(idx - 1);
+                        let trimmed_comment = comment.trim();
+                        if !trimmed_comment.is_empty() {
+                            labels_set.insert(trimmed_comment.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        if !found {
+            continue;
+        }
+
+        let mut updated = String::new();
+        for (idx, line) in lines.iter().enumerate() {
+            if !drop_indices.contains(&idx) {
+                updated.push_str(line);
+                updated.push('\n');
+            }
+        }
+
+        let folder = rf
+            .parent()
+            .and_then(|p| p.strip_prefix(&config.store_dir).ok())
+            .map(|p| {
+                let s = p.to_string_lossy().replace('\\', "/");
+                if s.is_empty() {
+                    ".".to_string()
+                } else {
+                    s
+                }
+            })
+            .unwrap_or_else(|| ".".to_string());
+
+        if parse_recipients_file(&updated).is_err() {
+            return Err(CliError::msg(format!(
+                "Error: refusing to revoke the last remaining recipient in folder '{folder}' ({}).",
+                rf.display()
+            )));
+        }
+
+        planned_writes.push((rf.clone(), folder, updated));
+    }
+
+    let affected_rf_set: HashSet<PathBuf> =
+        planned_writes.iter().map(|(rf, _, _)| rf.clone()).collect();
+    let affected_folders: Vec<String> = planned_writes.iter().map(|(_, f, _)| f.clone()).collect();
+
+    // 3. Identify every `.age` entry whose governing `.age-recipients` file is in `affected_rf_set`.
+    let all_entries = collect_age_files(&config.store_dir, false);
+    let mut affected_files: Vec<PathBuf> = Vec::new();
+    let mut entries_to_rotate: Vec<String> = Vec::new();
+
+    for file in all_entries {
+        let rel = file
+            .strip_prefix(&config.store_dir)
+            .unwrap_or(file.as_path());
+        let rel_dir = rel.parent().unwrap_or_else(|| Path::new(""));
+        if let Some(governing_rf) = find_recipients_file(&config.store_dir, rel_dir) {
+            if affected_rf_set.contains(&governing_rf) {
+                let display = rel
+                    .to_string_lossy()
+                    .replace('\\', "/")
+                    .trim_end_matches(".age")
+                    .to_string();
+                affected_files.push(file);
+                entries_to_rotate.push(display);
+            }
+        }
+    }
+    entries_to_rotate.sort();
+
+    // 4. Execute mutations unless `--dry-run`.
+    let mut reencrypted_count = 0usize;
+    if !dry_run {
+        for (rf, _, updated) in &planned_writes {
+            atomic_write(rf, updated.as_bytes())?;
+        }
+
+        if !no_reencrypt && !affected_files.is_empty() {
+            reencrypted_count = reencrypt_files(config, &affected_files, !json)?;
+        }
+
+        let short_key: String = target_recipient.chars().take(16).collect();
+        let commit_msg = if no_reencrypt {
+            format!("Revoke recipient {short_key}… from .age-recipients.")
+        } else {
+            format!(
+                "Revoke recipient {short_key}… and reencrypt {} affected entries.",
+                reencrypted_count
+            )
+        };
+        git_add_all_and_commit(config, &commit_msg)?;
+    }
+
+    let report = RevokeReport {
+        dry_run,
+        revoked_recipient: target_recipient.clone(),
+        revoked_kind: classify_recipient(&target_recipient).to_string(),
+        revoked_labels: labels_set.into_iter().collect(),
+        affected_folders,
+        reencrypted_count,
+        entries_to_rotate,
+        git_history_warning: find_git_dir(&config.store_dir, &config.store_dir).is_some(),
+    };
+
+    if json {
+        let s = serde_json::to_string_pretty(&report)
+            .map_err(|e| CliError::msg(format!("Error: failed to serialize revoke report: {e}")))?;
+        println!("{s}");
+    } else {
+        let header = if report.dry_run {
+            "Dry run — no files modified"
+        } else {
+            "Recipient revoked"
+        };
+        println!(
+            "{header}: [{}] {}",
+            report.revoked_kind, report.revoked_recipient
+        );
+        if !report.revoked_labels.is_empty() {
+            println!("Labels: {}", report.revoked_labels.join(", "));
+        }
+        println!(
+            "Affected folders ({}): {}",
+            report.affected_folders.len(),
+            report.affected_folders.join(", ")
+        );
+        if !report.dry_run {
+            println!("Re-encrypted entries: {}", report.reencrypted_count);
+        }
+        println!();
+        if report.entries_to_rotate.is_empty() {
+            println!("Entries requiring rotation: 0");
+        } else {
+            println!(
+                "Entries requiring credential rotation ({}):",
+                report.entries_to_rotate.len()
+            );
+            for entry in &report.entries_to_rotate {
+                println!("  - {entry}");
+            }
+        }
+        if report.git_history_warning && !report.entries_to_rotate.is_empty() {
+            println!();
+            println!("Note: git history may still contain earlier ciphertexts encrypted to the revoked key. Rotate all listed credentials.");
+        }
+    }
+
+    Ok(())
+}
+
+fn reencrypt_files(config: &Config, files: &[PathBuf], verbose: bool) -> Result<usize> {
+    if files.is_empty() {
+        return Ok(0);
+    }
+    let identities: Option<Vec<Box<dyn AgeIdentity>>> = if config.age_bin.is_none() {
+        Some(load_identities(config)?)
+    } else {
+        None
+    };
+
+    let reencrypt_one = |file: &PathBuf| -> Result<()> {
+        let rel = file
+            .strip_prefix(&config.store_dir)
+            .unwrap_or(file.as_path());
+        let rel_dir = rel.parent().unwrap_or_else(|| Path::new(""));
+        let display = rel
+            .to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches(".age")
+            .to_string();
+        let mut plain = decrypt_file_with(config, file, identities.as_deref())?;
+        let res = encrypt_to_file(config, rel_dir, file, &plain);
+        plain.zeroize();
+        res?;
+        if verbose {
+            eprintln!("{display}: reencrypted");
+        }
+        Ok(())
+    };
+
+    let sequential = identities
+        .as_deref()
+        .map(has_plugin_identity)
+        .unwrap_or(false);
+
+    if sequential {
+        for f in files {
+            reencrypt_one(f)?;
+        }
+    } else {
+        files.par_iter().try_for_each(reencrypt_one)?;
+    }
+
+    Ok(files.len())
 }
 
 pub fn classify_recipient(r: &str) -> &'static str {

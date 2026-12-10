@@ -178,8 +178,8 @@ Native, cross-platform drop-in replacement for [FiloSottile/passage](https://git
 - `passage ask [query] [--otp] [-f|--field <name>] [-c|--clip] [-p|--print] [--qr-ascii] [--relay <url>] [--timeout <sec>]` — requests a single Face ID–approved secret or TOTP from Passage on iPhone/Mac onto an unconfigured or untrusted host. QR, SAS, and status always print to `stderr`; secret prints to `stdout` (no trailing newline when piped).
 - `passage pair [--classic] [--no-reencrypt] [--no-push] [--relay <url>]` — two-way QR onboarding (auto-detects Flow A: desktop has store → add phone recipient; Flow B: unconfigured desktop → phone adds desktop, re-encrypts, and pushes).
 - `passage otp <entry>` — generates TOTP/HOTP codes natively.
-- `passage recipients [ls|add|rm|check]` — inspect, manage, and health-check `.age-recipients` (extended in v1.2 with `revoke` for offboarding).
-- `passage audit [...]` — local + opt-in breach/hygiene audit (v1.1; see §9).
+- `passage recipients [ls|add|rm|check|revoke]` — inspect, manage, health-check, and revoke `.age-recipients` across the store with an automatic rotation manifest for offboarding.
+- `passage audit [...]` — local + opt-in breach/hygiene audit (§9).
 - `passage completions <shell>` — shell completions.
 
 Distribution via GitHub Releases (`cli-v*` tags, static binaries + `SHA256SUMS`) and `brew install convexio/tap/passage` (`github.com/convexio/homebrew-tap`).
@@ -345,14 +345,14 @@ Remaining items to verify on a Convexio-signed TestFlight build (`de.convexio.pa
 - [ ] Offline passkey creation ("Saved on this iPhone" → pushed on next sync) and hybrid cross-device passkey QR via Camera app.
 - [ ] End-to-end `passage ask` and `passage pair` via live `https://passage.convexio.de`.
 
-### Phase 2 — v1.1: Security Audit & Credential Hygiene
-- Implement `passage audit` in `cli/crates/passage-cli` (local reused/weak/2FA/recipient checks + opt-in `--breach` HIBP k-anonymity with padding/dedup/shuffle + `--hibp-url` + `--offline` + `--json`).
-- Implement matching audit engine in `PassageKit` + SwiftUI **Security Audit** screen + single-entry breach check in `EntryView` / `EntryEditorView` (with graceful warning/skip for touch-required YubiKey entries).
-- Update `docs/privacy.md` to document opt-in HIBP prefix queries.
+### Phase 2 — v1.1: Security Audit & Credential Hygiene *(✅ Done)*
+- ✅ Implemented `passage audit` in `cli/crates/passage-cli` (local reused/weak/2FA/recipient checks + opt-in `--breach` HIBP k-anonymity with padding/dedup/shuffle + `--hibp-url` + `--offline` + `--json` + `--fail-on`).
+- ✅ Implemented matching audit engine in `PassageKit` (`PasswordStrength`, `BreachChecker`, `StoreAudit` + `StoreAuditTests`), SwiftUI `SecurityAuditView` (reusing single-Face-ID unlock; skips YubiKey-only entries cleanly), and single-entry breach check in `EntryView`.
+- ✅ Updated `docs/privacy.md` to document opt-in HIBP prefix queries.
 
-### Phase 3 — v1.2+: Portfolio Synergy & Team Governance *(Demand-Driven)*
+### Phase 3 — v1.2+: Portfolio Synergy & Team Governance *(In Progress / Demand-Driven)*
+- ✅ **Team Offboarding & Key Rotation (`passage recipients revoke <key>`):** Removes a departing team member's key across all `.age-recipients` files, re-encrypts only affected entries, supports `--dry-run` / `--no-reencrypt` / `--json`, and emits the exact manifest of previously accessible entries requiring credential rotation (ISO 27001 A.5.18 / DORA evidence).
 - **Obsigio Mobile Approval Bridge:** Extend `passage-protocol` / `RemoteTransfer` so Passage iOS/macOS acts as a Secure Enclave–backed mobile approval device for `obsigio broker` (Face ID + SAS approval for agent secret injection, Cedar escalations, and break-glass sessions).
-- **Team Offboarding & Key Rotation (`passage recipients revoke <key>`):** Remove a departing team member's key across `.age-recipients`, re-encrypt affected files, and emit the exact manifest of previously accessible entries that must be rotated (ISO 27001 A.5.18 / DORA evidence).
 - **Ecosystem Polish:** Bidirectional Credential Exchange (Apple Passwords / KeePassXC import & export), Passkey PRF extension, iOS 26 Signal API polish, and documented integration guides for **Seponio** and **Strataplane**.
 
 ---

@@ -9,7 +9,9 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::Router;
+use passage_age::{decrypt, AgeIdentity, AgeRecipient, HybridIdentity};
 use passage_cli::audit::{sha1_hex_upper, AuditReport, FindingKind, Severity};
+use passage_cli::commands::store::RevokeReport;
 use tempfile::{NamedTempFile, TempDir};
 use tokio::net::TcpListener;
 
@@ -388,4 +390,126 @@ fn audit_subfolder_and_single_entry_scope() {
     let single_report: AuditReport = serde_json::from_str(&single_json).unwrap();
     assert_eq!(single_report.summary.entries_scanned, 1);
     assert_eq!(single_report.findings[0].target, "personal/notes");
+}
+
+#[test]
+fn recipients_revoke_reencrypts_affected_only_and_emits_rotation_manifest() {
+    let env = TestEnv::new();
+    env.run_ok(&["init", "--no-git"]);
+
+    // Create two extra PQ team identities: Bob (departing) and Carol (finance-only)
+    let bob = HybridIdentity::generate();
+    let bob_recip = bob.recipient().encoded();
+    let carol = HybridIdentity::generate();
+    let carol_recip = carol.recipient().encoded();
+
+    // Add Bob to root `.age-recipients` (shared by root + `ops` unless overridden)
+    env.run_ok(&["recipients", "add", "--comment", "Bob laptop", &bob_recip]);
+
+    // Subfolder `finance` has its own `.age-recipients` WITHOUT Bob (only Carol + owner)
+    let owner_recip = fs::read_to_string(env.store_dir.join(".age-recipients"))
+        .unwrap()
+        .lines()
+        .find(|l| !l.trim().is_empty() && !l.trim().starts_with('#') && l.trim() != bob_recip)
+        .unwrap()
+        .trim()
+        .to_string();
+    fs::create_dir_all(env.store_dir.join("finance")).unwrap();
+    fs::write(
+        env.store_dir.join("finance/.age-recipients"),
+        format!("{owner_recip}\n# Carol\n{carol_recip}\n"),
+    )
+    .unwrap();
+
+    // Subfolder `ops` also explicitly lists Bob + owner
+    fs::create_dir_all(env.store_dir.join("ops")).unwrap();
+    fs::write(
+        env.store_dir.join("ops/.age-recipients"),
+        format!("{owner_recip}\n# Bob ops key\n{bob_recip}\n"),
+    )
+    .unwrap();
+
+    env.insert_multiline("shared/db", "copper-lantern-velvet-orbit-mango\n");
+    env.insert_multiline("ops/root", "cobalt-meadow-quartz-harbor-pine\n");
+    env.insert_multiline("finance/bank", "harbor-velvet-quartz-meadow-pine\n");
+
+    // Verify Bob CAN decrypt `shared/db` and `ops/root` before revocation, and CANNOT decrypt `finance/bank`
+    let bob_ids: Vec<&dyn AgeIdentity> = vec![&bob];
+    let shared_ct = fs::read(env.store_dir.join("shared/db.age")).unwrap();
+    assert!(decrypt(&shared_ct, &bob_ids).is_ok());
+    let ops_ct = fs::read(env.store_dir.join("ops/root.age")).unwrap();
+    assert!(decrypt(&ops_ct, &bob_ids).is_ok());
+    let fin_ct = fs::read(env.store_dir.join("finance/bank.age")).unwrap();
+    assert!(decrypt(&fin_ct, &bob_ids).is_err());
+
+    // 1. Dry-run previews exact affected folders and entries without modifying files
+    let dry_out = env.run_ok(&["recipients", "revoke", "--dry-run", "--json", &bob_recip]);
+    let dry: RevokeReport = serde_json::from_str(&dry_out).unwrap();
+    assert!(dry.dry_run);
+    assert_eq!(dry.revoked_recipient, bob_recip);
+    assert_eq!(
+        dry.affected_folders,
+        vec![".".to_string(), "ops".to_string()]
+    );
+    assert_eq!(
+        dry.entries_to_rotate,
+        vec!["ops/root".to_string(), "shared/db".to_string()]
+    );
+    assert_eq!(dry.reencrypted_count, 0);
+    // Dry run did not revoke access yet
+    assert!(decrypt(
+        &fs::read(env.store_dir.join("shared/db.age")).unwrap(),
+        &bob_ids
+    )
+    .is_ok());
+
+    // 2. Real revoke removes Bob across root + ops, re-encrypts affected entries, leaves finance untouched
+    let revoke_out = env.run_ok(&["recipients", "revoke", "--json", &bob_recip[..20]]);
+    let report: RevokeReport = serde_json::from_str(&revoke_out).unwrap();
+    assert!(!report.dry_run);
+    assert_eq!(report.revoked_recipient, bob_recip);
+    assert_eq!(
+        report.revoked_labels,
+        vec!["Bob laptop".to_string(), "Bob ops key".to_string()]
+    );
+    assert_eq!(
+        report.affected_folders,
+        vec![".".to_string(), "ops".to_string()]
+    );
+    assert_eq!(report.reencrypted_count, 2);
+    assert_eq!(
+        report.entries_to_rotate,
+        vec!["ops/root".to_string(), "shared/db".to_string()]
+    );
+
+    // Cryptographic verification: Bob can NO LONGER decrypt `shared/db` or `ops/root`
+    assert!(decrypt(
+        &fs::read(env.store_dir.join("shared/db.age")).unwrap(),
+        &bob_ids
+    )
+    .is_err());
+    assert!(decrypt(
+        &fs::read(env.store_dir.join("ops/root.age")).unwrap(),
+        &bob_ids
+    )
+    .is_err());
+
+    // Owner still decrypts everything cleanly
+    assert_eq!(
+        env.run_ok(&["show", "shared/db"]),
+        "copper-lantern-velvet-orbit-mango\n"
+    );
+    assert_eq!(
+        env.run_ok(&["show", "ops/root"]),
+        "cobalt-meadow-quartz-harbor-pine\n"
+    );
+    assert_eq!(
+        env.run_ok(&["show", "finance/bank"]),
+        "harbor-velvet-quartz-meadow-pine\n"
+    );
+
+    // 3. Refuses to revoke the last remaining recipient in root
+    let refuse = env.run(&["recipients", "revoke", &owner_recip]);
+    assert!(!refuse.status.success());
+    assert!(String::from_utf8_lossy(&refuse.stderr).contains("last remaining recipient"));
 }
