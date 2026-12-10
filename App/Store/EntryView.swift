@@ -16,7 +16,16 @@ struct EntryView: View {
         case failed(String)
     }
 
+    enum BreachStatus: Equatable {
+        case idle
+        case checking
+        case clean
+        case breached(Int)
+        case failed(String)
+    }
+
     @State private var phase = Phase.locked
+    @State private var breachStatus = BreachStatus.idle
     @State private var copied: String?
     @State private var editing: EntryEditorView.Mode?
     @State private var confirmingDelete = false
@@ -50,7 +59,7 @@ struct EntryView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .decrypted(let e, _):
-                EntryDetail(entry: e, copy: copy)
+                EntryDetail(entry: e, breachStatus: breachStatus, copy: copy)
             case .failed(let message):
                 ContentUnavailableView {
                     Label("Can't Decrypt", systemImage: "lock.trianglebadge.exclamationmark")
@@ -72,6 +81,15 @@ struct EntryView: View {
             }
             ToolbarItem(placement: .automatic) {
                 Menu("More", systemImage: "ellipsis") {
+                    if case .decrypted(let e, _) = phase,
+                        Passkey(entry: e) == nil,
+                        let pw = e.password, !pw.isEmpty
+                    {
+                        Button("Check for Breach", systemImage: "checkmark.shield") {
+                            Task { await checkBreach(pw) }
+                        }
+                        .disabled(breachStatus == .checking)
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                 }
             }
@@ -108,16 +126,28 @@ struct EntryView: View {
             }
         }
         .sensoryFeedback(.success, trigger: copied) { _, new in new != nil }
-        .task(id: entry) { await decrypt() }
-        .onChange(of: model.lockRevision) { _, _ in phase = .locked }
+        .task(id: entry) {
+            breachStatus = .idle
+            await decrypt()
+        }
+        .onChange(of: model.lockRevision) { _, _ in
+            phase = .locked
+            breachStatus = .idle
+        }
         #if os(iOS)
             .onChange(of: scenePhase) { _, newPhase in
                 // Not on .inactive: the Face ID sheet itself makes the scene inactive.
-                if newPhase == .background { phase = .locked }
+                if newPhase == .background {
+                    phase = .locked
+                    breachStatus = .idle
+                }
                 if newPhase == .active, case .locked = phase { Task { await decrypt() } }
             }
         #endif
-        .onDisappear { phase = .locked }
+        .onDisappear {
+            phase = .locked
+            breachStatus = .idle
+        }
     }
 
     private func decrypt() async {
@@ -141,6 +171,16 @@ struct EntryView: View {
         }
     }
 
+    private func checkBreach(_ password: String) async {
+        breachStatus = .checking
+        do {
+            let count = try await BreachChecker().check(password: password)
+            breachStatus = count > 0 ? .breached(count) : .clean
+        } catch {
+            breachStatus = .failed(error.localizedDescription)
+        }
+    }
+
     private func copy(_ label: String, _ value: String) {
         SecurePasteboard.copy(value, expiresAfter: model.clipboardSeconds)
         withAnimation { copied = label }
@@ -153,6 +193,7 @@ struct EntryView: View {
 
 private struct EntryDetail: View {
     let entry: Entry
+    let breachStatus: EntryView.BreachStatus
     let copy: (String, String) -> Void
 
     var body: some View {
@@ -178,6 +219,32 @@ private struct EntryDetail: View {
             Section {
                 if let password = entry.password, !password.isEmpty {
                     SecretRow(label: "Password", value: password, copy: copy)
+                }
+                switch breachStatus {
+                case .idle:
+                    EmptyView()
+                case .checking:
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Checking Have I Been Pwned…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                case .clean:
+                    Label("Not found in known data breaches", systemImage: "checkmark.shield.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.green)
+                case .breached(let count):
+                    Label(
+                        "Found in \(count.formatted()) known data \(count == 1 ? "breach" : "breaches") — change this password",
+                        systemImage: "exclamationmark.shield.fill"
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.red)
+                case .failed(let message):
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
                 }
                 if let username = entry.username {
                     ValueRow(label: "Username", value: username, copy: copy)

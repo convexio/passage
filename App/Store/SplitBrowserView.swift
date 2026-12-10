@@ -27,7 +27,7 @@ struct SplitBrowserView: View {
     }
 
     enum Sheet: String, Identifiable {
-        case keys, settings, decryptFile
+        case keys, settings, decryptFile, audit
         var id: String { rawValue }
     }
 
@@ -72,6 +72,7 @@ struct SplitBrowserView: View {
                             Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
                                 remoteTransfer.showingScanner = true
                             }
+                            Button("Security Audit", systemImage: "checkmark.shield") { sheet = .audit }
                             Button("Keys", systemImage: "key") { sheet = .keys }
                             Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { sheet = .decryptFile }
                             #if os(macOS)
@@ -117,6 +118,12 @@ struct SplitBrowserView: View {
                     case .keys: KeysView()
                     case .settings: SettingsView()
                     case .decryptFile: DecryptFileView()
+                    case .audit:
+                        SecurityAuditView { entry in
+                            self.sheet = nil
+                            self.sidebar = .all
+                            self.selection = entry
+                        }
                     }
                 }
                 .toolbar {
