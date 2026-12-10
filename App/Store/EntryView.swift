@@ -236,7 +236,7 @@ private struct EntryDetail: View {
                         .foregroundStyle(.green)
                 case .breached(let count):
                     Label(
-                        "Found in \(count.formatted()) known data \(count == 1 ? "breach" : "breaches") — change this password",
+                        "Found in \(count.formatted()) data \(count == 1 ? "breach" : "breaches"). Change this password.",
                         systemImage: "exclamationmark.shield.fill"
                     )
                     .font(.subheadline)

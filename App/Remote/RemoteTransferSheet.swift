@@ -145,7 +145,7 @@ struct RemoteTransferSheet: View {
             phase = .ready(session)
         } catch RemoteTransferError.fingerprintMismatch {
             phase = .failed(
-                message: String(localized: "The relay returned a public key that does not match the QR code. Do not proceed — this session may have been tampered with."),
+                message: String(localized: "The terminal key doesn't match the QR code. Close this sheet and run the command again."),
                 isSecurityError: true
             )
         } catch {
@@ -306,7 +306,11 @@ private struct RemoteSendView: View {
                         Label("Secret Sent", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     } description: {
-                        Text("Delivered end-to-end encrypted to your terminal.")
+                        if let hostname = session.cliMeta?.hostname, !hostname.isEmpty {
+                            Text("Sent to \(hostname).")
+                        } else {
+                            Text("Sent to your terminal.")
+                        }
                     }
                 } else if store.store == nil {
                     ContentUnavailableView(
@@ -349,7 +353,7 @@ private struct RemoteSendView: View {
                 SASBadge(code: qr.sas, hostname: session.cliMeta?.hostname)
             } footer: {
                 if let hint = requestedHintSummary {
-                    Text("Terminal request (unverified): \(hint).")
+                    Text("Requested: \(hint).")
                 }
             }
 
@@ -405,7 +409,7 @@ private struct RemoteSendView: View {
                         .buttonStyle(.plain)
                     }
                     if matches.count > 50 {
-                        Text("Showing 50 of \(matches.count) entries — refine your search.")
+                        Text("Showing 50 of \(matches.count). Narrow your search to see more.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -443,7 +447,7 @@ private struct RemoteSendView: View {
                 } header: {
                     Text("Field")
                 } footer: {
-                    Text("Only the selected field of “\(selectedEntry.path)” will be sent. No keys or other entries leave your device.")
+                    Text("Sends only this field of “\(selectedEntry.path)”.")
                 }
 
                 Section {
@@ -604,7 +608,7 @@ private struct PairDeviceView: View {
                     ContentUnavailableView(
                         "Invalid Pairing Session",
                         systemImage: "exclamationmark.triangle",
-                        description: Text("The terminal did not provide pairing metadata. Run `passage pair` again.")
+                        description: Text("Missing pairing details from the terminal. Run `passage pair` again.")
                     )
                 }
             }
@@ -646,7 +650,7 @@ private struct PairDeviceView: View {
             }
 
             Section {
-                LabeledContent("Remote Store", value: wantsClassic ? "Classic (X25519 / P-256)" : "Post-Quantum (ML-KEM-768)")
+                LabeledContent("Remote Store", value: wantsClassic ? "Classic" : "Post-Quantum")
                 if let gitRemote = meta.gitRemote, !gitRemote.isEmpty {
                     LabeledContent("Repository") {
                         Text(gitRemote)

@@ -51,7 +51,7 @@ struct QRScannerView: View {
                         Button("Scan Image from Clipboard", systemImage: "doc.on.clipboard") { scanClipboard() }
                         Button("Choose Image File…", systemImage: "photo") { pickingImage = true }
                     } footer: {
-                        Text("Copy a screenshot or image containing a QR code (for example with Shift-Command-Control-4), then scan it here. Recognition happens entirely on your Mac.")
+                        Text("Copy a screenshot or image containing a QR code (for example with Shift-Command-Control-4), then scan it here.")
                     }
                     if let hint {
                         Section {

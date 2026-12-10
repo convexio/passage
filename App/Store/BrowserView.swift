@@ -70,9 +70,6 @@ struct StackBrowserView: View {
                 }
                 ToolbarItem(placement: .automatic) {
                     Menu("More", systemImage: "ellipsis") {
-                        Button("Scan Terminal QR", systemImage: "qrcode.viewfinder") {
-                            remoteTransfer.showingScanner = true
-                        }
                         Button("Security Audit", systemImage: "checkmark.shield") { path.append(Route.audit) }
                         Button("Keys", systemImage: "key") { path.append(Route.keys) }
                         Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { path.append(Route.decryptFile) }
@@ -205,7 +202,7 @@ struct FolderView: View {
             } else if contents.folders.isEmpty && contents.entries.isEmpty && !store.isLoading && !(folder.isEmpty && store.needsSetup) {
                 ContentUnavailableView(
                     "No Passwords", systemImage: "tray",
-                    description: Text("This folder contains no .age files."))
+                    description: Text("This folder is empty."))
             }
         }
         .navigationTitle(folder.isEmpty ? store.name : EntryPath(folder).name)
