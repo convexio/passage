@@ -1,5 +1,5 @@
 //! Transport-agnostic PQ-E2EE wire protocol for Passage remote transfer (`ask` and `pair`),
-//! implementing Section 2 of `PLAN-CLI.md` with exact Apple CryptoKit interoperability.
+//! implementing Section 8 of `PLAN.md` with exact Apple CryptoKit interoperability.
 
 pub mod error;
 pub mod qr;
@@ -350,16 +350,9 @@ pub fn seal_reply_bytes_deterministic(
         .map_err(|e| ProtocolError::Crypto(e.to_string()))?;
     let info = reply_info(&qr.sid, &qr.fp);
     let aad = qr.aad();
-    let (enc, ct) = xwing::hpke_seal_psk_deterministic(
-        &pk_cli,
-        eseed,
-        &info,
-        &qr.psk,
-        PSK_ID,
-        &aad,
-        plaintext,
-    )
-    .map_err(|e| ProtocolError::Crypto(e.to_string()))?;
+    let (enc, ct) =
+        xwing::hpke_seal_psk_deterministic(&pk_cli, eseed, &info, &qr.psk, PSK_ID, &aad, plaintext)
+            .map_err(|e| ProtocolError::Crypto(e.to_string()))?;
 
     let mut wire = Vec::with_capacity(xwing::ENCAPSULATED_KEY_SIZE + ct.len());
     wire.extend_from_slice(&enc);
