@@ -67,25 +67,43 @@ testflight-mac:
 
 # Archive a Release build and upload it to App Store Connect / TestFlight (headless CI, manual App Store profiles).
 testflight-ci:
+    #!/usr/bin/env bash
+    set -euo pipefail
     mkdir -p .build
     rm -rf .build/Passage.xcarchive .build/export
+    extra_args=()
+    if [ -n "${KEYCHAIN_PATH:-}" ]; then
+        extra_args+=("OTHER_CODE_SIGN_FLAGS=--keychain ${KEYCHAIN_PATH}")
+    fi
     xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=iOS' \
-        -xcconfig Config/Release-CI.xcconfig ${KEYCHAIN_PATH:+CODE_SIGN_KEYCHAIN=$KEYCHAIN_PATH} \
-        -archivePath .build/Passage.xcarchive -derivedDataPath .build/xcode-archive archive {{asc_auth}} > .build/archive.log 2>&1 \
-        || (grep -E "(^| )error:|FAILED|errSec|CodeSign|codesign|Provisioning" .build/archive.log | tail -n 80; echo "--- tail of .build/archive.log ---"; tail -n 40 .build/archive.log; exit 1)
+        -xcconfig Config/Release-CI.xcconfig ${extra_args[@]+"${extra_args[@]}"} \
+        -archivePath .build/Passage.xcarchive -derivedDataPath .build/xcode-archive archive \
+        -authenticationKeyPath "{{asc_key_path}}" -authenticationKeyID "{{asc_key_id}}" -authenticationKeyIssuerID "{{asc_issuer_id}}" \
+        > .build/archive.log 2>&1 \
+        || { grep -E "(^| )error:|FAILED|errSec|CodeSign|codesign|Provisioning" .build/archive.log | tail -n 80; echo "--- tail of .build/archive.log ---"; tail -n 40 .build/archive.log; exit 1; }
     env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage.xcarchive -exportPath .build/export \
-        -exportOptionsPlist Config/ExportOptions-iOS-CI.plist {{asc_auth}}
+        -exportOptionsPlist Config/ExportOptions-iOS-CI.plist \
+        -authenticationKeyPath "{{asc_key_path}}" -authenticationKeyID "{{asc_key_id}}" -authenticationKeyIssuerID "{{asc_issuer_id}}"
 
 # Archive a macOS Release build and upload it to App Store Connect / TestFlight (headless CI, manual App Store profiles).
 testflight-mac-ci:
+    #!/usr/bin/env bash
+    set -euo pipefail
     mkdir -p .build
     rm -rf .build/Passage-macOS.xcarchive .build/export-mac
+    extra_args=()
+    if [ -n "${KEYCHAIN_PATH:-}" ]; then
+        extra_args+=("OTHER_CODE_SIGN_FLAGS=--keychain ${KEYCHAIN_PATH}")
+    fi
     xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=macOS' \
-        -xcconfig Config/Release-CI.xcconfig ${KEYCHAIN_PATH:+CODE_SIGN_KEYCHAIN=$KEYCHAIN_PATH} \
-        -archivePath .build/Passage-macOS.xcarchive -derivedDataPath .build/xcode-archive-mac archive {{asc_auth}} > .build/archive-mac.log 2>&1 \
-        || (grep -E "(^| )error:|FAILED|errSec|CodeSign|codesign|Provisioning" .build/archive-mac.log | tail -n 80; echo "--- tail of .build/archive-mac.log ---"; tail -n 40 .build/archive-mac.log; exit 1)
+        -xcconfig Config/Release-CI.xcconfig ${extra_args[@]+"${extra_args[@]}"} \
+        -archivePath .build/Passage-macOS.xcarchive -derivedDataPath .build/xcode-archive-mac archive \
+        -authenticationKeyPath "{{asc_key_path}}" -authenticationKeyID "{{asc_key_id}}" -authenticationKeyIssuerID "{{asc_issuer_id}}" \
+        > .build/archive-mac.log 2>&1 \
+        || { grep -E "(^| )error:|FAILED|errSec|CodeSign|codesign|Provisioning" .build/archive-mac.log | tail -n 80; echo "--- tail of .build/archive-mac.log ---"; tail -n 40 .build/archive-mac.log; exit 1; }
     env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage-macOS.xcarchive -exportPath .build/export-mac \
-        -exportOptionsPlist Config/ExportOptions-macOS-CI.plist {{asc_auth}}
+        -exportOptionsPlist Config/ExportOptions-macOS-CI.plist \
+        -authenticationKeyPath "{{asc_key_path}}" -authenticationKeyID "{{asc_key_id}}" -authenticationKeyIssuerID "{{asc_issuer_id}}"
 
 # Upload the existing archive (.build/Passage.xcarchive) without rebuilding. Run in a GUI
 # Terminal the first time, so macOS can ask to let codesign use the distribution key.
