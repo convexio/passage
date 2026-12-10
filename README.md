@@ -4,7 +4,7 @@ A native iOS, iPadOS, and macOS client — plus a cross-platform Rust CLI (`linu
 [pass](https://www.passwordstore.org/) layout with [age](https://age-encryption.org) encryption.
 On Apple devices keys live in the Secure Enclave and sync through git or a local/iCloud folder. The Rust CLI is a drop-in replacement for `FiloSottile/passage` with native age 1.3 post-quantum & hardware-key support (`age1pq1…`, `age1tag1…`, `age1tagpq1…`, `age-plugin-yubikey`, `age-plugin-se`, `age-plugin-tpm`), unauthenticated one-time QR secret transfer (`passage ask`), and two-way QR device pairing (`passage pair`).
 
-See [PLAN.md](PLAN.md) (Apple app) and [PLAN-CLI.md](PLAN-CLI.md) (CLI, relay & pairing protocol) for the full design.
+See [PLAN.md](PLAN.md) for the full design, protocol specification, and roadmap.
 
 ## Installing the CLI
 
