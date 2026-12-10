@@ -1,0 +1,77 @@
+name: TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Target platform to archive and upload (ios, macos, or both)"
+        required: true
+        type: choice
+        default: both
+        options:
+          - both
+          - ios
+          - macos
+
+concurrency:
+  group: passage-testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: Archive & Upload to TestFlight
+    runs-on: macos-arm64
+    steps:
+      - name: Checkout repository
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+          submodules: "true"
+
+      - name: Archive and upload to App Store Connect
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform || 'both' }}
+          APPLE_DIST_CERT_P12_B64: ${{ secrets.APPLE_DIST_CERT_P12_B64 }}
+          APPLE_MAC_INSTALLER_DIST_CERT_P12_B64: ${{ secrets.APPLE_MAC_INSTALLER_DIST_CERT_P12_B64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_ASC_KEY_B64: ${{ secrets.APPLE_ASC_KEY_B64 }}
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+
+          case "$PLATFORM" in
+            ios|macos|both) ;;
+            *)
+              echo "Unsupported platform '$PLATFORM' (expected ios, macos, or both)" >&2
+              exit 1
+              ;;
+          esac
+
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+
+          curl -fsSL "https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/raw/branch/main/scripts/macos-sign-apple.sh" \
+            -o "${WORK_DIR}/macos-sign-apple.sh"
+          # shellcheck source=/dev/null
+          source "${WORK_DIR}/macos-sign-apple.sh"
+
+          macos_signing_restore_home
+          trap 'macos_signing_cleanup_keychain; rm -rf "${WORK_DIR}"' EXIT
+          macos_signing_setup_keychain "${WORK_DIR}"
+
+          : "${APPLE_ASC_KEY_PATH:?missing required secret env var: APPLE_ASC_KEY_B64}"
+          : "${APPLE_ASC_KEY_ID:?missing required secret env var: APPLE_ASC_KEY_ID}"
+          : "${APPLE_ASC_ISSUER_ID:?missing required secret env var: APPLE_ASC_ISSUER_ID}"
+
+          export ASC_KEY_PATH="$APPLE_ASC_KEY_PATH"
+          export ASC_KEY_ID="$APPLE_ASC_KEY_ID"
+          export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
+
+          if [ "$PLATFORM" = "ios" ] || [ "$PLATFORM" = "both" ]; then
+            just testflight
+          fi
+          if [ "$PLATFORM" = "macos" ] || [ "$PLATFORM" = "both" ]; then
+            just testflight-mac
+          fi

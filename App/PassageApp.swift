@@ -13,7 +13,7 @@ import AppKit
 @main
 struct PassageApp: App {
     #if os(iOS)
-        static let refreshTask = "de.nerdworks.passage.refresh"
+        static let refreshTask = "de.convexio.passage.refresh"
 
         static func scheduleRefresh() async {
             let request = BGAppRefreshTaskRequest(identifier: refreshTask)

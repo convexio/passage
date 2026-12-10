@@ -7,7 +7,7 @@ import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from asc import api
 
-APP = "6832289479"
+APP = "6845582013"
 PRICE = sys.argv[1] if len(sys.argv) > 1 else "1.99"
 # Mainland China needs an ICP filing for new apps.
 EXCLUDED = {"CHN"}

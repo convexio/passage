@@ -7,7 +7,7 @@ import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from asc import api
 
-APP = "6832289479"
+APP = "6845582013"
 ROOT = pathlib.Path(__file__).parent.parent
 notes = (ROOT / "AppStore/review-notes.md").read_text().split("\n", 2)[2].strip()
 

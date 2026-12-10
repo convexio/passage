@@ -10,8 +10,8 @@ read, never printed.
 import json, os, sys, time
 import jwt, requests
 
-KEY_ID = os.environ.get("ASC_KEY_ID", "HMVYBQ5S6S")
-ISSUER = os.environ.get("ASC_ISSUER_ID", "2aa57469-108d-4a05-a985-2e8965478c99")
+KEY_ID = os.environ.get("ASC_KEY_ID", "3A599XK56K")
+ISSUER = os.environ.get("ASC_ISSUER_ID", "d0b42cf4-c835-4b8d-9dcf-6d73d02d3ef5")
 KEY_PATH = os.environ.get("ASC_KEY_PATH", os.path.expanduser(f"~/Sync/iOS/AuthKey_{KEY_ID}.p8"))
 BASE = "https://api.appstoreconnect.apple.com"
 
