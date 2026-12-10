@@ -1574,7 +1574,7 @@ dependencies = [
 
 [[package]]
 name = "passage-age"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "bech32",
@@ -1598,7 +1598,7 @@ dependencies = [
 
 [[package]]
 name = "passage-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "axum",
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "passage-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "passage-relay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
