@@ -5,30 +5,47 @@ permalink: /support/
 
 # Passage — Support
 
-Passage is an iOS app for [passage](https://github.com/FiloSottile/passage) password stores, encrypted with [age](https://age-encryption.org).
+Passage is a native iOS, iPadOS, and macOS app — plus a cross-platform Rust CLI — for [passage](https://github.com/FiloSottile/passage) password stores encrypted with [age](https://age-encryption.org).
 
 ## Getting started
 
-1. **Try it:** on the welcome screen, choose *Try Demo Store**.
-2. **Use your store:** connect a GitHub repository, clone any git repository (HTTPS or SSH), or open a folder in the Files app.
-3. **Make it readable here:** Passage creates a key for this device in the Secure Enclave. Tap *Add This Device as Recipient*, then re-encrypt on your computer:
+1. **Try it:** on the welcome screen, choose *Try Demo Store*.
+2. **Use your store:** connect a GitHub repository, clone any git repository (HTTPS or SSH), or open a folder in Files or iCloud Drive.
+3. **Pair a computer or add this device:** run `passage pair` in your terminal and scan the QR code, or tap *Add This Device as Recipient* and re-encrypt on your computer:
 
-   ```
+   ```sh
    cd ~/.passage/store && git pull && passage reencrypt && git push
    ```
 
 4. **Start fresh:** connect an empty repository and choose *Set Up This Store*. Keep the recovery key it shows; it's the only way back in if you lose this device.
 
+## CLI (`passage`)
+
+Install on macOS or Linux via Homebrew (or download static binaries from [GitHub Releases](https://github.com/convexio/passage/releases)):
+
+```sh
+brew install convexio/tap/passage
+passage init                 # create a post-quantum store in ~/.passage/store
+passage pair                 # two-way QR pairing with Passage on iPhone/Mac
+passage ask prod/db          # Face ID–approved one-time secret transfer via QR
+passage audit                # offline hygiene check (add --breach or --offline <file>)
+passage recipients revoke …  # offboard a key, re-encrypt, and list entries to rotate
+```
+
 ## AutoFill
 
-Settings ▸ General ▸ AutoFill & Passwords ▸ enable Passage. Passwords, one-time codes and passkeys are offered in Safari and apps.
+Enable Passage in **Settings ▸ General ▸ AutoFill & Passwords** (iOS/iPadOS) or **System Settings ▸ General ▸ AutoFill & Passwords** (macOS). Passwords, one-time codes, and passkeys are offered in Safari and apps.
+
+## Security Audit & Breach Checking
+
+Open **More ▸ Security Audit** to check for reused passwords, weak passwords, missing 2FA/passkeys, and single-recipient folders completely on-device. Breach checking against Have I Been Pwned is strictly opt-in and sends only padded 5-character SHA-1 hash prefixes; your passwords never leave your device.
 
 ## Common questions
 
-- **"This device isn't a recipient yet"**: entries are only readable on devices they're encrypted to. See step 3.
+- **"This device isn't a recipient yet"**: entries are only readable on devices they're encrypted to. Use `passage pair` or see step 3 above.
 - **Recipients changed**: someone (or another of your devices) changed `.age-recipients`. Approve it only if you recognize the new recipients.
-- **Post-quantum keys** need age 1.3 or later on your other devices.
+- **Post-quantum keys** require `passage` CLI or upstream `age` 1.3+ on your other devices.
 
 ## Contact
 
-Open an issue at <https://github.com/convexio/passage/issues>. Please never include passwords, keys or other secrets in an issue.
+Open an issue at <https://github.com/convexio/passage/issues>. Please never include passwords, keys, or other secrets in an issue.
