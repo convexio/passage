@@ -65,6 +65,28 @@ testflight-mac:
     env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage-macOS.xcarchive -exportPath .build/export-mac \
         -exportOptionsPlist Config/ExportOptions.plist -allowProvisioningUpdates {{asc_auth}}
 
+# Archive a Release build and upload it to App Store Connect / TestFlight (headless CI, manual App Store profiles).
+testflight-ci:
+    mkdir -p .build
+    rm -rf .build/Passage.xcarchive .build/export
+    xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=iOS' \
+        -xcconfig Config/Release-CI.xcconfig \
+        -archivePath .build/Passage.xcarchive -derivedDataPath .build/xcode-archive archive {{asc_auth}} > .build/archive.log 2>&1 \
+        || (grep -E ": error: " .build/archive.log | sort -u; exit 1)
+    env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage.xcarchive -exportPath .build/export \
+        -exportOptionsPlist Config/ExportOptions-iOS-CI.plist {{asc_auth}}
+
+# Archive a macOS Release build and upload it to App Store Connect / TestFlight (headless CI, manual App Store profiles).
+testflight-mac-ci:
+    mkdir -p .build
+    rm -rf .build/Passage-macOS.xcarchive .build/export-mac
+    xcodebuild -project Passage.xcodeproj -scheme Passage -configuration Release -destination 'generic/platform=macOS' \
+        -xcconfig Config/Release-CI.xcconfig \
+        -archivePath .build/Passage-macOS.xcarchive -derivedDataPath .build/xcode-archive-mac archive {{asc_auth}} > .build/archive-mac.log 2>&1 \
+        || (grep -E ": error: " .build/archive-mac.log | sort -u; exit 1)
+    env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath .build/Passage-macOS.xcarchive -exportPath .build/export-mac \
+        -exportOptionsPlist Config/ExportOptions-macOS-CI.plist {{asc_auth}}
+
 # Upload the existing archive (.build/Passage.xcarchive) without rebuilding. Run in a GUI
 # Terminal the first time, so macOS can ask to let codesign use the distribution key.
 upload:
