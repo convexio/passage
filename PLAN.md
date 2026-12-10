@@ -1,376 +1,366 @@
-# passage for iOS: implementation plan
+# Passage — Design, Protocol & Roadmap
 
-An iOS client for a [passage](https://github.com/FiloSottile/passage) password store. Passage is
-the [pass](https://www.passwordstore.org/) layout with [age](https://age-encryption.org) instead
-of GPG. The reference app is [mssun/passforios](https://github.com/mssun/passforios) (commit
-`cb836aa`). This plan keeps its feature set and file-format compatibility, but replaces its
-architecture and security model.
+A native iOS, iPadOS, and macOS client — plus a cross-platform Rust CLI (`linux` / `macos` / `windows`) and stateless post-quantum E2EE relay — for [passage](https://github.com/FiloSottile/passage), the [pass](https://www.passwordstore.org/) layout with [age](https://age-encryption.org) encryption.
 
-## 1. Lessons from passforios
+This document is the single source of truth for Passage's Apple app architecture, Rust CLI, remote transfer & pairing protocol, credential hygiene & leakage checking, distribution, and product roadmap.
 
-| Area | passforios | What we do instead |
-| --- | --- | --- |
-| Crypto | gopenpgp built with gomobile from a fork, with ObjectivePGP as a fallback; errors matched by string | One age implementation in pure Swift on CryptoKit. No Go toolchain. |
-| Keys | Armored private keys and passphrases kept as plain keychain strings (`.whenUnlockedThisDeviceOnly`, no `SecAccessControl`). The passphrase can be "remembered" forever. | The private key is created in the Secure Enclave by default. Imported keys use biometric access control. Unlock sessions are time-limited. |
-| Recipients | `.gpg-id` gives one key ID and quietly falls back to the only loaded key | Full `.age-recipients` semantics: nearest file walking up the tree, several recipients, mixed types |
-| Git | ObjectiveGit, which is unmaintained. No conflict handling; the only recovery is a hard reset. | libgit2 behind a small Swift actor. Explicit conflict resolution that understands encrypted files. |
-| UI | UIKit storyboards, iOS 13, singletons, prompts that block on semaphores | SwiftUI, Swift 6 strict concurrency, `@Observable`, async/await |
-| Index | Core Data rebuilt on every pull; `fatalError` if it can't load | In-memory tree built from the file system (cheap). No persistent store. |
-| AutoFill | Fills passwords only. Identity store filled lazily, one entry at a time. Matching is a token substring check. | Identity store filled in bulk, eTLD+1 matching from the `url:` field, one-time-code credentials, text insertion |
-| App lock | Passcode stored as plaintext in the keychain and compared with `==`. Biometrics only checked through `LAContext`. | The lock is a keychain item with an access-control policy, so the OS enforces it |
-| Clipboard | Cleared after 45 s by a background task, with an `endBackgroundTask(.invalid)` bug | `UIPasteboard` with the `.localOnly` and `.expirationDate` options, marked as concealed |
-| Shortcuts | One legacy SiriKit intent | App Intents, with a Control Center control |
+---
 
-Parts we can port as they are (rewritten in modern Swift):
+## 1. Strategic Positioning & Scope
 
-- The entry parser (`passKit/Parser/*`): first line is the password, then `key: value` fields, `|`/`>` multiline values, `otpauth://`, and the `otp_*` fields.
-- The password generator, including the EFF word lists.
-- The app-group layout for sharing data with the extensions.
+Passage is developed and published by **Convexio GmbH** as a **free, MIT-licensed open-source** CLI/relay and free App Store app (`de.convexio.passage`).
 
-## 2. Platform and tooling
+### Role in Convexio's Portfolio
+1. **Cryptographic & Engineering Credibility:** Demonstrates Convexio's sovereign, post-quantum cryptography engineering (pure-Swift & pure-Rust `age 1.3` with `ML-KEM-768` + `X25519` / X-Wing, 147/147 C2SP/CCTV vectors, Secure Enclave & YubiKey hardware keys, zero-telemetry design) for regulated German/EU enterprise customers (DORA, NIS2, KRITIS, ISO/IEC 27001).
+2. **Reusable Human-in-the-Loop Approval Primitive:** `passage ask` (`passage-protocol` ↔ `RemoteTransfer`) implements Face ID–approved, MITM-immune, PQ-E2EE one-time secret delivery from an engineer's phone to an untrusted host. This directly serves as the foundation for **Obsigio**'s planned mobile approval workflow (`obsigio broker` human-in-the-loop approvals) and pairs cleanly with **Seponio** for zero-disk passphrase / recovery-key custody.
+3. **Internal & Enterprise Credential Hygiene:** Local + air-gap-capable auditing (`passage audit`, recipient reviews, key revocation) supports **ISO/IEC 27001 Annex A.5.17 (Authentication Information)** and **A.5.18 (Access Rights)** without introducing any SaaS backend or telemetry.
 
-- **Minimum iOS 26.** CryptoKit on iOS 26 adds ML-KEM-768, X-Wing, and ML-KEM keys stored in the Secure Enclave. We need these for post-quantum recipients. This is a personal or enthusiast app, so dropping older iOS versions is acceptable.
-- Swift 6 language mode with strict concurrency. SwiftUI only, using the Liquid Glass design system.
-- Supported platforms: iPhone, iPad, and Mac ("Designed for iPad" or Catalyst; Macs also have a Secure Enclave).
-- Project layout: an Xcode project for the app and extension targets, plus a local Swift package `PassageKit`. All logic lives in the package, so it can be tested with `swift test` on macOS without a simulator.
-- `justfile` with recipes for build, test, lint (`swift-format`), and interop tests.
-- Dependencies, kept to a minimum:
-  - libgit2 + libssh2 + OpenSSL/mbedTLS, as a prebuilt xcframework. Candidates: [SwiftGitX](https://github.com/ibrahimcetin/SwiftGitX), or our own build script pinned to libgit2 1.9.
-  - Everything else is first-party: age, Bech32, scrypt, TOTP, the parser, and the public suffix list (bundled data file).
-  - YubiKit only in a later phase (M8).
+### Explicit Non-Goals
+- **No Convexio-hosted password sync SaaS, user accounts, or paid B2C consumer tier** — git/Files storage with zero developer servers is Passage's differentiator and keeps operational/GDPR/DORA scope minimal.
+- **No custom breach-intelligence backend or PSI/OPRF server** — opt-in HIBP k-anonymity + optional offline/self-hosted datasets provide the security value with zero recurring infrastructure cost.
+- **No Android app** unless enterprise mobile approvals for Obsigio later create concrete customer demand.
 
+---
+
+## 2. Repository Layout & Lessons from `passforios`
+
+### Workspace Layout
+
+```text
+convexio/passage/
+├── PassageKit/                     # SwiftPM package (all Apple non-UI logic; `swift test` on macOS)
+│   ├── Sources/
+│   │   ├── AgeCrypto/              # age v1/1.3 in pure Swift on CryptoKit (X25519, X-Wing, scrypt, tag, piv-p256)
+│   │   ├── KeyStore/               # Secure Enclave/keychain identities, SecAccessControl, unlock sessions
+│   │   ├── PassStore/              # Store tree, .age-recipients resolution, entry parser, OTP, passkeys, generator, Files backend
+│   │   ├── GitSync/                # libgit2 v1.9.2 actor + swift-nio-ssh transport: clone/fetch/merge/commit/push, conflicts
+│   │   ├── GitHubKit/              # GitHub App device flow, repo picker, per-store SE deploy keys
+│   │   └── RemoteTransfer/         # QR URI + X-Wing/PSK E2EE + relay client (interop with `passage-protocol`)
+│   ├── Tests/                      # Unit tests, 147 C2SP/CCTV vectors, py_webauthn, shared Rust interop vectors
+│   └── Vendor/libgit2/             # Vendored upstream libgit2 v1.9.2 submodule
+├── App/                            # SwiftUI app (iOS, iPadOS, macOS), GitHub connect, YubiKey, RemoteTransferSheet
+├── AutoFill/                       # ASCredentialProviderViewController extension (passwords, OTP, passkeys, text insertion)
+├── Controls/                       # WidgetKit Control Center extension (`de.convexio.passage.controls`)
+├── Shared/                         # AppModel, AutoFillStore, CredentialPickerView, App Intents, SecurePasteboard
+├── cli/                            # Rust Cargo workspace (Rust 1.80+)
+│   └── crates/
+│       ├── passage-age/            # Pure-Rust age v1 + 1.3 + C2SP age-plugin v1 stdio client
+│       ├── passage-protocol/       # Transport-agnostic PQ-E2EE wire protocol (`ask` + `pair`)
+│       ├── passage-cli/            # `passage` drop-in CLI (`init`, `ask`, `pair`, `otp`, `recipients`, `audit`)
+│       └── passage-relay/          # Stateless Axum HTTPS relay + AASA + `/r` landing page
+├── Dockerfile.relay                # Multi-stage distroless/scratch container image for `passage-relay`
+├── .forgejo/workflows/             # CI (`check.yaml`), relay OCI (`relay.yaml`), headless TestFlight (`testflight.yaml`)
+├── docs/                           # GitHub Pages site (`privacy.md`, `support.md`)
+└── PLAN.md                         # This document
 ```
-PassageKit/
-  AgeCrypto     age v1 format: header, STREAM payload, recipient types, Bech32, armor
-  KeyStore      Secure Enclave/keychain identities, SecAccessControl, unlock sessions
-  PassStore     store tree, .age-recipients resolution, entry parser, OTP, generator
-  GitSync       libgit2 actor: clone/fetch/merge/commit/push, credentials, conflicts
-  AutoFillCore  domain matching, building the identity store
-App/            SwiftUI app
-AutoFill/       ASCredentialProviderViewController extension
-Intents/        App Intents (in-app plus extension for the Control Center control)
-```
 
-## 3. Crypto layer (`AgeCrypto`)
+### Platform & Tooling
+- **Apple targets:** Minimum **iOS 26 / macOS 26 SDK** (Xcode 27), required for CryptoKit ML-KEM-768, X-Wing, and Secure Enclave ML-KEM keys. Swift 6 strict concurrency, SwiftUI only (Liquid Glass), `@Observable`, async/await.
+- **Rust CLI & relay:** Rust 1.80+, static cross-platform builds for Linux (`x86_64`/`aarch64` musl), macOS (`arm64`/`x86_64`), and Windows (`x86_64`/`aarch64`).
+- **Minimal dependencies:** On Apple, libgit2 v1.9.2 (vendored submodule), `swift-nio-ssh`, and `yubikit-swift` 1.4.0; age, Bech32, scrypt, TOTP, entry parser, and EFF wordlists are first-party.
 
-A Swift implementation of [C2SP age](https://github.com/C2SP/C2SP/blob/main/age.md), built only on
-CryptoKit.
+### Lessons from `passforios`
 
-- **Format.**
-  - Header: parse and serialize the version line, stanzas wrapped at 64 columns, and the HMAC-SHA256 header MAC computed with an HKDF-derived key.
-  - Payload: 16-byte nonce, HKDF payload key, then the STREAM construction with ChaCha20-Poly1305 over 64 KiB chunks, with the last-chunk flag.
-  - ASCII armor on read; binary on write (passage writes binary).
-- **Recipient and identity types:**
+The Apple reference baseline was [mssun/passforios](https://github.com/mssun/passforios) (commit `cb836aa`). Passage preserves its file-format compatibility while replacing its architecture and security model:
 
-  | Type | Encoding | Read | Write | Notes |
-  | --- | --- | --- | --- | --- |
-  | X25519 | `age1…` / `AGE-SECRET-KEY-1…` | ✓ | ✓ | The usual passage desktop key |
-  | X-Wing (PQ) | `age1pq…` / `AGE-SECRET-KEY-PQ-1…` | ✓ | ✓ | HPKE with the MLKEM768-X25519 KEM |
-  | p256tag | `age1tag…` (also accepts `age1se1…`) | ✓ (SE) | ✓ | Hardware recipients |
-  | mlkem768p256tag | `age1tagpq…` | ✓ (SE) | ✓ | Post-quantum hardware recipients |
-  | ssh-ed25519 / ssh-rsa | `ssh-…` lines in `.age-recipients` | — | M5 | Passage users often list SSH keys. ssh-ed25519 needs an Edwards→Montgomery conversion. ssh-rsa needs RSA-OAEP with a label, which Security.framework lacks, so it needs its own small OAEP padding on top of raw RSA. |
-  | piv-p256 | `age1yubikey1…`, `age1se1…` | M8 | ✓ | The stanza used by age-plugin-yubikey and age-plugin-se. Writing works natively, so stores that list Mac SE or YubiKey recipients stay writable. |
-  | scrypt | passphrase | ✓ | — | Only for decrypting a passphrase-protected identities file on import |
-  | other plugins | `age1<name>1…` | ✗ | ✗ | Folders using them are **read-only** in the app, with an explanation |
-
-- **HPKE.** CryptoKit HPKE covers DHKEM(P-256) and X-Wing. The hybrid ML-KEM-768+P-256 KEM is not in CryptoKit, so we write a small combiner. remko/age-plugin-se (MIT) already contains `HPKE.swift` and `Bech32.swift` built on CryptoKit for exactly these stanzas; we adapt them with attribution.
-- **Spec rules we must follow:**
-  - Check the body length before decrypting (to prevent partitioning oracles).
-  - An scrypt stanza must be the only stanza in a file.
-  - Warn when a folder's recipients mix PQ and non-PQ types (the spec says files SHOULD NOT be encrypted to both).
-- **Tests.**
-  - All 147 vectors from [C2SP/CCTV/age/testdata](https://github.com/C2SP/CCTV/tree/main/age).
-  - Round-trip interop with the `age` CLI in both directions, in CI.
-  - Fixtures generated by `passage` (multi-recipient folders, nested `.age-recipients`).
-
-## 4. Identities and device security (`KeyStore`)
-
-**Default identity: a key in the Secure Enclave.**
-
-- During onboarding the app generates an SE P-256 key, plus an SE ML-KEM-768 key for `age1tagpq`, which is the default. The private key never leaves the chip.
-- The app shows the recipient string as text, a QR code, and a share sheet, with ready-to-paste commands:
-  ```sh
-  echo age1tagpq1… >> ~/.passage/store/.age-recipients
-  passage reencrypt
-  ```
-  Desktop `age` 1.3 and later encrypts to `age1tag*` recipients natively, with no plugin.
-- Access control is `[.privateKeyUsage, .biometryCurrentSet]`, with `.userPresence` as an option. Enrolling a new fingerprint or face invalidates the key, which defends against Stolen Device Protection bypasses.
-- The SE key's `dataRepresentation` blob is stored in the shared keychain access group with `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`. If the passcode is removed, the key is destroyed. The AutoFill extension can use it too.
-- **Recovery is mandatory.** A device key cannot be backed up. Onboarding refuses to finish until `.age-recipients` contains at least one other recipient besides this device, and a health check in the app warns about any folder where this device is the only recipient.
-
-**Imported software identities** (`AGE-SECRET-KEY-1…`, `AGE-SECRET-KEY-PQ-1…`, a passage `identities` file, or a scrypt-encrypted identities file):
-
-- Import from paste, file, or QR code (VisionKit `DataScannerViewController`).
-- Stored as a keychain generic password with `SecAccessControl(.biometryCurrentSet or .userPresence)` and `ThisDeviceOnly`, never synchronizable.
-- Optional hardening: wrap the stored key with the SE key (ECIES), so a keychain extraction alone is useless.
-
-**Unlock sessions**
-
-- Each decrypt goes through an `LAContext`. The setting "Require Face ID: every time / 1 min / 5 min / until locked" maps to `touchIDAuthenticationAllowableReuseDuration`, or to keeping one `LAContext` alive for that window and invalidating it when the app moves to the background or the device locks.
-- Unwrapped file keys and plaintext are never cached to disk. Plaintext `Data` buffers are zeroed after use where Swift allows it. That's best effort, and the docs will say so.
-- There's no separate app passcode. The app lock is simply "unlock to see the store tree". It is optional, because file names are already plaintext in git.
-
-**Other hardening**
-
-- Every file in the app group uses `NSFileProtectionComplete`. The git working tree uses `completeUntilFirstUserAuthentication`, so background fetch still works; the files are encrypted anyway.
-- A privacy cover in the app switcher. Revealed secrets are blurred when `sceneCaptureState` reports recording or mirroring. Secret views use `.privacySensitive()`.
-- Clipboard: `setItems(_:options: [.localOnly: true, .expirationDate: …])` plus the `org.nspasteboard.ConcealedType` marker, with a configurable expiry (default 30 s).
-- No network access except to git remotes: no favicon fetching, no analytics, no third-party SDKs. Declared in `PrivacyInfo.xcprivacy`.
-- No Spotlight indexing, no `NSUserActivity` with entry names, and no widgets that show secrets on the Lock Screen.
-
-## 5. Store model (`PassStore`)
-
-- Store layout follows passage: `**/*.age` entries and `.age-recipients` in any folder (`#` comments and blank lines allowed). The nearest file walking up from the entry wins.
-- Entry format is pass-compatible. The parser is a port of passforios's parser:
-  - The username comes from `username`, `login`, or `user`, and falls back to the file name.
-  - `url:` holds the URL.
-  - OTP comes from an `otpauth://` URI or the `otp_*` fields.
-- TOTP/HOTP use a small CryptoKit HMAC implementation instead of the OneTimePassword fork. An HOTP counter bump re-encrypts the entry and commits it.
-- The index is an immutable tree snapshot rebuilt by enumerating files. A few thousand files takes milliseconds, so no Core Data. It is published through an `@Observable` `StoreModel`.
-- Writes:
-  1. Find the recipients for the target path.
-  2. Encrypt to all of them.
-  3. Write atomically.
-  4. `git add`, then commit with a pass-style message (`Add given password for X to store.`).
-- Moving or renaming across folders with different recipients **re-encrypts** the entry, like `passage mv` does. Decryption needs our identity to be among the old recipients.
-- "Re-encrypt folder" action: for the case where the device was just added to `.age-recipients`, only if a current identity can decrypt the files.
-- **Two storage backends in v1**, behind a `StoreBackend` protocol:
-  - **Git**: a repo cloned into the app group container (see §6).
-  - **Files folder**: a folder picked in the Files app (iCloud Drive, Working Copy, Syncthing apps, …), kept as a security-scoped bookmark stored in the app group so the AutoFill extension can resolve it too. Changes are watched with `NSFilePresenter`/`NSFileCoordinator`, every read and write is coordinated, and there is no commit step. iCloud placeholders (`.icloud` files) are downloaded on demand with `startDownloadingUbiquitousItem`.
-
-## 6. Git (`GitSync`)
-
-- A Swift `actor` wraps libgit2: clone (shallow is optional), fetch, merge, commit, push, and status/ahead-behind. Progress is reported through `AsyncStream`.
-- **libgit2** is vendored as a submodule at the upstream **v1.9.2** tag and built by our own SwiftPM target (`PassageKit/Package.swift`), not a third-party package. The SwiftPM fork we looked at ships 1.9.0 sources with local changes. Build: Secure Transport HTTPS, sha1dc SHA-1 collision detection, bundled zlib/pcre, no SSH/NTLM code, C sources compiled without Clang modules (a `struct entry` clash with `<search.h>`).
-- **Authentication:**
-  - HTTPS with a token. Stored in the keychain without a user-presence requirement (`WhenUnlockedThisDeviceOnly`): it only grants access to ciphertext, and requiring Face ID for every sync would be noise.
-  - SSH with an Ed25519 key generated on the device (CryptoKit). The app shows the public key to add as a deploy key.
-  - SSH (implemented): libgit2's own SSH support either execs `ssh` (impossible on iOS) or needs libssh2 (no CommonCrypto backend, would pull in OpenSSL). Instead, register a custom `ssh` smart subtransport with libgit2 (`git_transport_register`) that runs `git-upload-pack`/`git-receive-pack` over Apple's **swift-nio-ssh**. That supports Ed25519 and Secure Enclave P-256 client keys, so the git credential can be hardware-bound too.
-  - Host-key verification uses TOFU (trust on first use), with an editable known_hosts list. passforios skips this check.
-- **Sync** is fetch, then fast-forward or merge, then push.
-  - Conflicts are per file. Both sides are decrypted and compared field by field in a SwiftUI sheet. The choices are keep mine, keep theirs, keep both (`name (conflict YYYY-MM-DD).age`), or edit a merge.
-  - Conflicts in `.age-recipients` are always resolved by hand, never automatically.
-  - Abort is always possible, so there is no forced hard reset.
-- Triggers: pull to refresh, an auto-sync option on foreground, background refresh with `BGAppRefreshTask` (fetch only, no secrets needed), and the App Intent.
-
-## 7. UI (SwiftUI)
-
-- `NavigationSplitView`: a folder tree or flat list in the sidebar, the entry in the detail column. Compact width collapses to a stack.
-- `.searchable` with fuzzy matching on the path, and search scopes ("This folder" / "All").
-- Entry view:
-  - Masked password with tap-to-reveal (requires auth) and long-press to copy.
-  - Fields as rows. URLs are tappable.
-  - A TOTP code with a countdown ring (`TimelineView`).
-  - "Last modified" from git log, not blame.
-- Editor:
-  - Generator presets (random or passphrase).
-  - Strength meter.
-  - "Encrypted to" chips listing the resolved recipients, so the user can see who can read the entry.
-- Settings:
-  - Identities (SE keys, imported keys)
-  - Recipients health check
-  - Git remote and credentials
-  - Unlock policy
-  - Clipboard timeout
-  - Field visibility
-- Onboarding: create the device key, then clone or open the store, then a recipient health check with instructions.
-- Accessibility (Dynamic Type, VoiceOver labels on masked fields) and localization from the start (string catalogs).
-
-## 8. Extensions and system integration
-
-- **AutoFill (`ASCredentialProviderViewController`):**
-  - After each sync, bulk-replace the `ASCredentialIdentityStore` with password identities (domain from `url:` or the path, user from `username:` or the file name) and one-time-code identities for entries with OTP.
-  - QuickType suggestions show only metadata. Decryption happens on selection, after Face ID.
-  - `provideCredentialWithoutUserInteraction` always returns `userInteractionRequired`, because every decrypt needs biometrics. The SE key is accessible to the extension through the shared access group.
-  - Matching uses eTLD+1 from a bundled public suffix list, with an exact-host bonus. Results are split into Suggested and All.
-  - Text insertion (`prepareInterfaceForUserChoosingTextToInsert`) for arbitrary fields.
-  - **Passkeys** (implemented, see §14).
-- **App Intents:**
-  - Sync Store
-  - Open Entry (an `AppEntity` over paths)
-  - Copy Password / Copy OTP, requiring device authentication (`authenticationPolicy = .requiresLocalDeviceAuthentication`)
-  - A Control Center `ControlWidget` for Sync and Search.
-- **Share and import:** opening a `.age` file shows a decrypt preview. `otpauth://` QR codes can be added to an entry from the camera.
-
-## 9. Milestones
-
-| # | Deliverable | Exit criteria |
+| Area | `passforios` | Passage |
 | --- | --- | --- |
-| M0 ✅ | Repo skeleton: Xcode project, `PassageKit` package, justfile, CI (macOS runner, `swift test`, build) | CI green on an empty app |
-| M1 ✅ | `AgeCrypto`: X25519, X-Wing, scrypt, armor, STREAM, plus the tag and piv-p256 stanzas (pulled forward from M2) | All 147 CCTV vectors pass, `age` CLI interop in both directions including `age -r age1tag…` |
-| M2 🟡 | `KeyStore`: SE tagged keys (p256tag, mlkem768p256tag), imported keys, unlock sessions | Encrypt to `age1tagpq` with `age` on a Mac, decrypt on a device |
-| M3 🟡 | Read-only app with the Files folder backend: open a store folder, tree, search, entry view, copy, TOTP | Daily use for reading a real passage store from iCloud Drive |
-| M4 ✅ | `GitSync`: clone/fetch/merge (read-only), HTTPS + SSH Ed25519, known_hosts | Clone a private GitHub repo over SSH |
-| M5 ✅ | Writing: create, edit, move, delete, multi-recipient encryption, commit/push, conflict UI, re-encrypt | Round trip with desktop `passage` including conflicts |
-| M6 🟡 | AutoFill extension: bulk identity store, OTP credentials, text insertion | Safari login plus 2FA fill |
-| M7 ✅ | App Intents, Control Center control, generator presets, recipient health check, polish | — |
-| M8 🟡 | YubiKey via YubiKit (NFC/USB-C), `piv-p256` stanza (age-plugin-yubikey identities), in both the app and AutoFill | Decrypt with a YubiKey 5 over NFC |
-| M9 | Hardening review, privacy manifest, App Store submission (§11) | Approved on the App Store |
+| Crypto | `gopenpgp` via gomobile + ObjectivePGP fallback | Pure-Swift age v1/1.3 on CryptoKit (and pure-Rust `passage-age` in CLI) |
+| Keys | Armored private keys & passphrases as plain keychain strings; "remember forever" | Default key generated in Secure Enclave (`biometryCurrentSet`); imported keys wrapped with SE + time-limited unlock sessions |
+| Recipients | Single `.gpg-id` with fallback to loaded key | Full `.age-recipients` semantics: nearest file walking up the tree, multiple mixed recipients |
+| Git | Unmaintained ObjectiveGit; no conflict UI (hard reset only) | Vendored libgit2 v1.9.2 behind a Swift actor + `swift-nio-ssh`; non-destructive conflict handling |
+| UI | UIKit storyboards, singletons, semaphore prompts | SwiftUI, Swift 6 strict concurrency, `@Observable`, async/await |
+| Index | Core Data rebuilt on pull (`fatalError` on load failure) | Cheap in-memory tree snapshot from filesystem; no persistent secret store |
+| AutoFill | Passwords only, lazy single-entry registration, substring match | Bulk `ASCredentialIdentityStore` registration, domain-label matching, OTP, passkeys, text insertion |
+| App lock | Plaintext passcode compared with `==` | OS-enforced Keychain `SecAccessControl` |
+| Clipboard | Background task with `endBackgroundTask(.invalid)` bug | `UIPasteboard` `.localOnly` + `.expirationDate` + `org.nspasteboard.ConcealedType` |
+| Shortcuts | Legacy SiriKit intent | App Intents + Control Center `ControlWidget` |
 
-M8 status: built, needs a YubiKey to verify. yubikit-swift 1.4.0 (exact). "Add YubiKey" reads P-256 keys from the retired PIV slots (82–95, where age-plugin-yubikey creates them) and stores serial, slot, public key and whether a PIN is needed; recipients are `age1yubikey1…` and `age1tag1…`. Decryption picks the matching stanza from public data, asks for the PIN *before* the tap (the NFC sheet covers the app), then verifies PIN + ECDH in one NFC/USB-C session and feeds the result into the normal decrypt path. A YubiKey is only used when no Face ID key can open the file. Not available in AutoFill: CoreNFC isn't allowed in app extensions.
+---
 
-M7 status: done. SSH recipients (`ssh-ed25519`, `ssh-rsa`) for encryption, verified with `age -d -i <ssh key>`. App Intents: Sync Passwords (background), Copy Password / Copy One-Time Code (foreground, device-unlock policy, Face ID), Open Password, Search Passwords, a `PasswordEntity` with search, four App Shortcuts. A `Controls` WidgetKit extension (`de.convexio.passage.controls`) offers Control Center buttons for Sync and Search.
+## 3. Cryptography (`AgeCrypto` & `passage-age`)
 
-M6 status: built; the iOS-side flow (enabling the provider in Settings, QuickType, Safari) needs a device. The `AutoFill` extension target (`de.convexio.passage.autofill`) handles passwords, one-time codes (iOS 18) and text insertion, with QuickType selections always going through Face ID. The AutoFill index holds only paths, domains, usernames and has-OTP flags: guessed from paths (`github.com/alice`), refined from entries the user decrypts, or all at once via Settings › Prepare AutoFill (one Face ID). Matching is on label boundaries (`github.com` ↔ `gist.github.com`, never `evilgithub.com`). No public suffix list yet. The picker UI is checked in the Simulator by hosting it in the app.
+Both `PassageKit/Sources/AgeCrypto` (pure Swift on CryptoKit) and `cli/crates/passage-age` (pure Rust) implement [C2SP age](https://github.com/C2SP/C2SP/blob/main/age.md) v1 and v1.3.
 
-G3 status: done for every store type (not only GitHub), via git commits rather than the Contents API. "Add This Device as Recipient" appends the matching form (classic or post-quantum) to every `.age-recipients`; readability is judged from stanza tags against the device's public key, without Face ID. Verified live: desktop-only store flagged, recipient committed as `age1tag` next to a classic desktop key, "0 of 3 readable" until a desktop re-encrypt, then everything decrypts.
+### Format & Spec Rules
+- **Header:** Version line, stanzas wrapped at 64 columns, HMAC-SHA256 header MAC with HKDF-derived key.
+- **Payload:** 16-byte nonce, HKDF payload key, STREAM construction with ChaCha20-Poly1305 over 64 KiB chunks with final-chunk flag.
+- **Armor:** ASCII armor (`-----BEGIN AGE ENCRYPTED FILE-----`) accepted on read; binary on write (matching `passage`).
+- **Mandatory spec checks:** Verify body length before decrypting (prevents partitioning oracles); `scrypt` stanza must be the sole stanza; never mix post-quantum and classic recipients in one file (warn and match store mode).
+- **HPKE:** CryptoKit HPKE covers DHKEM(P-256) and X-Wing; the hybrid ML-KEM-768+P-256 combiner adapts `HPKE.swift` and `Bech32.swift` from [age-plugin-se](https://github.com/remko/age-plugin-se) (MIT) with attribution.
 
-M5 status: done, except SSH recipients (moved to M7). Create/edit/rename/delete with a generator (EFF passphrases), encryption to the nearest `.age-recipients`, re-encryption on moves across recipient sets, pass-style commit messages, sync (fetch → fast-forward or merge → push, retry once on a racing push). Conflicts never lose data: the remote version keeps the path, ours becomes `name (conflict YYYY-MM-DD HHmm).age`, and the app shows an alert listing the copies. Verified live: an entry saved in the Simulator was committed and pushed to GitHub over the deploy key as a valid age file.
+### Supported Recipient & Identity Types
 
-M4 status: done. HTTPS and SSH clone, fast-forward pull, and sync-on-foreground work. HTTPS is checked end to end in the Simulator (desktop `age` → git → app decrypts). SSH is tested against an in-process swift-nio-ssh git server (including a Secure Enclave client key) and against github.com's host key and auth; a device run against GitHub is on the checklist.
+| Type | Encoding | Apple App (R/W) | Rust CLI (R/W) | Notes |
+| --- | --- | --- | --- | --- |
+| X25519 | `age1…` / `AGE-SECRET-KEY-1…` | ✓ / ✓ | ✓ / ✓ | Classic desktop key |
+| X-Wing (PQ) | `age1pq1…` / `AGE-SECRET-KEY-PQ-1…` | ✓ / ✓ | ✓ / ✓ | HPKE `MLKEM768-X25519` (default for new stores) |
+| `p256tag` | `age1tag1…` | ✓ (SE) / ✓ | plugin / ✓ native | Hardware recipient; zero plugin needed to encrypt |
+| `mlkem768p256tag` | `age1tagpq1…` | ✓ (SE) / ✓ | plugin / ✓ native | Post-quantum Secure Enclave recipient (Apple default) |
+| `piv-p256` | `age1yubikey1…`, `age1se1…` | ✓ (YubiKey) / ✓ | plugin / ✓ native | `age-plugin-yubikey` & `age-plugin-se` compatible |
+| `ssh-ed25519` / `ssh-rsa` | `ssh-…` lines | — / ✓ | ✓ / ✓ | Native encrypt on Apple; full R/W in CLI |
+| `scrypt` | passphrase | ✓ (import) / — | ✓ / ✓ | Passphrase-protected identities file import on Apple |
+| Other `age-plugin-*` | `age1<name>1…` | ✗ (read-only) | ✓ / ✓ (stdio v1) | CLI implements full C2SP `age-plugin` v1 stdio protocol (`se`, `tpm`, `yubikey`, custom plugins, unlock agents, `/dev/tty` / Windows console callbacks) |
 
-M2/M3 status: the code is done and tested on the Mac (`swift test`, including its Secure Enclave). On-device verification is pending the first TestFlight build (checklist below). The UI is checked in the iOS 27 Simulator (`just screenshot <name> -PassageDemo YES -PassageRoute …`). The Simulator emulates the Secure Enclave, so the real key path runs there too, but with unprotected demo keys because it can't answer Face ID prompts unattended.
+### Verification
+- All **147 test vectors** from [C2SP/CCTV/age/testdata](https://github.com/C2SP/CCTV/tree/main/age) pass in both Swift (`swift test`) and Rust (`cargo test`).
+- Bidirectional live interop with upstream `age` 1.3+ (`-pq`, `-r age1tag…`, `-r age1tagpq…`, SSH keys) and multi-recipient fixtures.
 
-v1 = M0 through M9. All three of git, Files folder and YubiKey ship in v1.
+---
 
-### On-device checklist
+## 4. Identities, Device Security & Hardening (`KeyStore`)
 
-Verified on build 6 (2026-11-09): passkey sign-in on webauthn.io (build 4 registered it but sign-in failed with LAError.notInteractive; fixed by retrying Face ID until the sheet is up, with a tap fallback).
+- **Default Apple identity (Secure Enclave):** Generates both a P-256 and an ML-KEM-768 Secure Enclave key (`age1tagpq1…` default, `age1tag1…` fallback for classic stores). Private keys never leave the Secure Enclave.
+  - Access control: `[.privateKeyUsage, .biometryCurrentSet]` (with `.userPresence` option), stored as `dataRepresentation` in the shared keychain access group with `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`. Enrolling a new Face ID/Touch ID appearance invalidates the key.
+  - **Mandatory recovery:** Onboarding requires at least one recipient besides the device key, and a recipient health check flags any folder where this device is the sole recipient.
+- **Imported software identities:** Paste, file, or VisionKit QR scan (`AGE-SECRET-KEY-1…`, `AGE-SECRET-KEY-PQ-1…`, `identities`, or scrypt-encrypted identities). Stored in keychain with biometric access control (`ThisDeviceOnly`) and wrapped with the Secure Enclave key (ECIES).
+- **YubiKey (NFC / USB-C):** Uses `yubikit-swift` 1.4.0 to read P-256 keys from retired PIV slots (82–95, matching `age-plugin-yubikey`), storing serial, slot, public key, and PIN policy. Prompts for PIN before the NFC sheet, performs PIN + ECDH in one tap, and only activates when no Face ID key can decrypt the entry. (Not available in AutoFill: CoreNFC is disallowed in extensions.)
+- **Unlock sessions:** `LAContext` with configurable reuse window ("Every Time", 1 min, 5 min, until locked); invalidated immediately on backgrounding or device lock. Plaintext and unwrapped file keys are never cached to disk and are zeroed best-effort in memory.
+- **OS hardening:**
+  - App Group files use `NSFileProtectionComplete`; git working tree uses `completeUntilFirstUserAuthentication` for background fetch (files are ciphertext).
+  - Privacy cover in app switcher; `.privacySensitive()` and blur on `sceneCaptureState` recording/mirroring.
+  - Clipboard writes use `.localOnly: true`, `.expirationDate` (default 30 s), and `org.nspasteboard.ConcealedType`.
+  - No Spotlight indexing, no `NSUserActivity` with entry names, no lock-screen secret widgets, no analytics, no favicon fetching, no third-party telemetry SDKs (`PrivacyInfo.xcprivacy`).
 
-Verified on build 4 (2026-11-09): passkey registration on webauthn.io; the extension committed and pushed `passkeys/webauthn.io/Test.age` to the real store.
+---
 
-Verified on build 3 (2026-11-09): device key, desktop re-encrypt → pull → decrypt, AutoFill in Safari, no alert after unlock, Connect GitHub (including reconnect after Safari), Keys detail page.
+## 5. Store Model, Git Sync & GitHub Integration (`PassStore`, `GitSync`, `GitHubKit`)
 
-Things `swift test` on the Mac can't cover:
+### Store & Entry Format (`PassStore`)
+- Follows `passage` conventions: `**/*.age` entries and `.age-recipients` in any directory (`#` comments and blank lines allowed); nearest `.age-recipients` walking up the tree governs writes.
+- Entry parser (`Entry.swift`, pass-compatible): line 1 is the password (or `otpauth://` for OTP-only entries); remaining lines are `key: value` fields including `|`/`>` multiline blocks, `username`/`login`/`user`, `url`, and `otpauth://` / `otp_*` fields.
+- TOTP/HOTP implemented directly on CryptoKit HMAC (HOTP counter increment re-encrypts and commits).
+- Writes encrypt atomically to all resolved recipients and commit with pass-style messages; moving/renaming across differing `.age-recipients` re-encrypts automatically.
+- **Dual storage backends (`StoreBackend`):**
+  1. **Git:** Cloned into the App Group container via `GitSync`.
+  2. **Files folder:** Security-scoped bookmark in the App Group (iCloud Drive, Working Copy, Syncthing, etc.), watched with `NSFilePresenter`/`NSFileCoordinator` with on-demand `.icloud` placeholder downloads.
 
-- [x] Create a device key on the iPhone. The QR code is scannable and Copy/Share work.
-- [ ] `age -r <age1tag…> | age -r <age1tagpq…>` on the Mac, open the file via "Decrypt a File": exactly one Face ID prompt, plaintext shown.
-- [ ] Unlock policy: "After 1 Minute" doesn't prompt again within the window, "Every Time" does. Backgrounding the app locks.
-- [ ] A file not encrypted to any of our keys fails without a Face ID prompt.
-- [ ] Cancelling Face ID shows "Authentication was cancelled" and nothing else.
-- [ ] Import an `AGE-SECRET-KEY-1…`, decrypt a file for it (one prompt for the wrapping Secure Enclave key).
-- [ ] Enroll a new appearance in Face ID: `biometryCurrentSet` keys stop working, with a clear error.
-- [ ] Keys survive an app update (keychain access group and App Group are registered correctly).
-- [ ] App switcher shows the privacy cover.
-- [ ] Open a passage store folder in iCloud Drive, and one from another File Provider (e.g. Working Copy). The folder reopens after an app restart.
-- [ ] Entries evicted from iCloud ("Remove Download") download on open.
-- [x] A change made on the Mac shows up without a manual refresh (NSFilePresenter); pull-to-refresh works.
-- [ ] Copy password → paste in another app works; it's gone after the timeout and doesn't appear on the Mac via Universal Clipboard.
-- [ ] TOTP code matches `oathtool`/another authenticator; the countdown ring advances.
-- [x] Face ID prompt while opening an entry doesn't cause a re-prompt loop.
-- [ ] Clone a GitHub repo over SSH with the device's Secure Enclave key added as a deploy key; pull after a desktop push.
-- [x] Enable Passage under Settings › General › AutoFill & Passwords; QuickType shows entries for github.com after a sync.
-- [x] Safari login: pick an entry → one Face ID → username and password filled. Also from a QuickType suggestion.
-- [ ] One-time code field: Passage offers the code; text insertion (long-press › AutoFill › Passwords) inserts a chosen field.
-- [ ] AutoFill with a Files-folder store (does the security-scoped bookmark resolve inside the extension?).
-- [ ] Shortcuts: "Copy a password from Passage" asks for an entry, opens Passage, one Face ID, copies; "Sync Passage" runs without opening the app.
-- [x] Control Center: add the Sync and Search Passwords controls (Sync verified on build 6; Search verified on build 7); Sync works with the app closed (background, SSH deploy key), Search opens the app with search focused.
-- [ ] YubiKey (5 series, NFC): Add YubiKey finds the age-plugin-yubikey slot; an entry encrypted on the Mac with `-r age1yubikey1…` decrypts after PIN + tap; wrong PIN shows retries; the PIN isn't asked again until the app locks.
-- [ ] YubiKey over USB-C (plugged in): same without NFC.
-- [x] Passkeys: create one on webauthn.io (Face ID, "Save Passkey in Passage"), then the commit shows up on GitHub; sign in with it; sign in from QuickType; the entry decrypts on the Mac and imports into KeePassXC.
-- [ ] Passkey created while offline: "Saved on this iPhone" note; it's pushed with the next sync from the app.
-- [ ] Passkey from another device (hybrid): on the Mac or a PC, register on webauthn.io choosing "phone or tablet", scan the QR code with the Camera app, pick Passage → the registration sheet appears and the entry is pushed. Then sign in the same way. Scanning that code inside Passage shows the "Scan it with the Camera app" hint.
-- [ ] Clone over SSH from a non-GitHub host: the fingerprint prompt appears once, and the host is listed under Known Hosts.
+### Git Sync (`GitSync`)
+- Swift `actor` wrapping vendored **libgit2 v1.9.2** (Secure Transport HTTPS, `sha1dc`, bundled zlib/pcre, no OpenSSL/libssh2).
+- **SSH transport:** Custom libgit2 smart subtransport over Apple's **`swift-nio-ssh`** supporting Ed25519 and Secure Enclave P-256 client keys, with TOFU `known_hosts` verification and an editable Known Hosts list.
+- **Conflict safety:** Never forces a hard reset or loses data. On merge conflict, remote keeps the original path while local becomes `name (conflict YYYY-MM-DD HHmm).age` with a clear alert; `.age-recipients` conflicts always require explicit review.
+- **Sync triggers:** Pull-to-refresh, foreground auto-sync, `BGAppRefreshTask` (cheap remote-head check via `git ls-remote` before fetching), and App Intents / Control Center.
 
-## 10. Risks and open questions
+### Effortless GitHub Setup (`GitHubKit`)
+- Uses the public GitHub App **`passage-for-ios`** with OAuth **Device Flow** (`ASWebAuthenticationSession`, ephemeral cache-less `URLSession`, no client secret).
+- Short-lived setup token is kept strictly in memory and dropped immediately after setup:
+  1. Lists installation repositories, probes for `.age-recipients`, and warns prominently on public repos.
+  2. Generates a per-store Secure Enclave SSH key (`ecdsa-sha2-nistp256`) and registers it as a single-repo deploy key (`"Passage on <device>"`).
+  3. Clones over SSH with pinned GitHub host keys and drops the OAuth token. ("Close Store" can optionally remove the deploy key on re-auth.)
+- **Adding the device / starting from phone:**
+  - Existing store: commits the matching device recipient (`age1tag…` or `age1tagpq…`) to `.age-recipients`, shows live readability progress (`"12 of 40 entries readable"`) by checking stanza tags without Face ID, and guides `git pull && passage reencrypt && git push` (or one-step `passage pair`).
+  - Empty store ("Set Up This Store"): generates a software recovery identity (PQ default), displays it once (QR, text, copy with expiry, Save to Files, Print), requires confirming the last 6 characters, writes `.age-recipients` (device + recovery) + README, commits, and pushes without storing the recovery key.
 
-- **Building libgit2 for iOS** (with SSH and TLS) is the biggest integration cost. If SwiftGitX doesn't fit, the fallback is our own xcframework script. HTTPS-only for v1 is an acceptable reduced scope.
-- ~~**CryptoKit X-Wing vs. age's `mlkem768x25519`**~~: resolved. CryptoKit's `XWingMLKEM768X25519` with `seedRepresentation` passes all the hybrid CCTV vectors and round-trips with `age -pq`.
-- **Post-quantum and classic recipients can't be mixed in one file** (age refuses). A store whose `.age-recipients` holds desktop X25519 keys therefore needs the device's `age1tag` recipient, not `age1tagpq`. The SE identity always has both a P-256 and an ML-KEM key, so it can decrypt either stanza type. Onboarding offers whichever recipient matches the store's existing recipients.
-- **SE-only users lose everything if they lose the device.** This is mitigated by the mandatory second recipient (§4).
-- **Plugin recipients** (other than `se`, `tag`, `yubikey`) can't run on iOS. Those folders are read-only, which needs clear UX.
-- **YubiKey in AutoFill**: NFC sessions work in extensions, but the UI is tight. This needs a prototype early in M8.
+---
 
-## 11. Decisions
+## 6. Apple App UI, AutoFill, Passkeys & System Integration
 
-- **Distribution: App Store.** Consequences:
-  - Export compliance: the app only uses standard algorithms (age = X25519/ML-KEM/ChaCha20-Poly1305), so it qualifies for the exemption. Set `ITSAppUsesNonExemptEncryption = NO` once this is confirmed.
-  - Review notes must provide a demo store and a demo identity, because reviewers can't set up git or a desktop key. Ship a "Try with demo store" button in onboarding that generates a local store.
-  - App group, keychain access group and AutoFill capabilities on the Convexio GmbH organization team `Q28WZY8P75`. Bundle ID `de.convexio.passage`; extensions use `de.convexio.passage.<name>`, the App Group is `group.de.convexio.passage`, and the keychain access group is `Q28WZY8P75.de.convexio.passage.shared`.
-  - Licensing: adapted code from age-plugin-se (MIT) and the CCTV test vectors (CC0) need acknowledgements. libgit2 is GPLv2 with a linking exception, which is App Store compatible. libssh2 is BSD.
-- **Storage: both git and Files folder ship in v1** (§5).
-- **YubiKey ships in v1** (M8).
-- **Device testing goes through TestFlight.** There's no iPhone for local runs, so on-device checks (Secure Enclave, Face ID, AutoFill, NFC) are batched into TestFlight builds. Until then, Secure Enclave code is tested with `swift test` on an Apple-silicon Mac, which has a Secure Enclave too.
+- **SwiftUI App (`App/`):** `NavigationSplitView` sidebar/detail layout, `.searchable` fuzzy search with scopes, masked tap-to-reveal password + long-press copy, live `TimelineView` TOTP countdown ring, generator presets (random + EFF passphrases), strength meter, "Encrypted to" recipient chips, recipient health checks, Dynamic Type, VoiceOver, and string catalogs.
+- **AutoFill (`de.convexio.passage.autofill`):**
+  - Bulk-populates `ASCredentialIdentityStore` from `AutoFillIndex` (contains paths, domains, usernames, `hasOTP`, and public passkey identifiers — **never passwords**). Guessed from paths, refined on decrypt, or populated in one Face ID via *Settings › Prepare AutoFill*.
+  - `provideCredentialWithoutUserInteraction` always returns `userInteractionRequired` so every decrypt requires biometrics.
+  - Supports passwords, one-time codes (iOS 18+), label-boundary domain matching, and arbitrary text insertion.
+- **App Intents & Controls (`de.convexio.passage.controls`):**
+  - App Intents: Sync Passwords (background), Copy Password / Copy One-Time Code (foreground, `.requiresLocalDeviceAuthentication`), Open Password, Search Passwords (`PasswordEntity`), and App Shortcuts.
+  - Control Center `ControlWidget` buttons for Sync and Search.
+- **Passkeys:**
+  - Stored as standard age-encrypted entries under `passkeys/<rp id>/<user>` using KeePassXC-compatible attributes (`KPEX_PASSKEY_*` + PKCS#8 ES256 PEM in `key: |`) for cross-platform portability with Linux and KeePassXC.
+  - Sign-in and registration (commit + push directly from AutoFill extension, serialized across app & extensions via `flock` on `.git/passage.lock` in `ProcessLock`).
+  - Hybrid cross-device QR (`FIDO:/…`) delegates to iOS Camera app; verified against `py_webauthn` in `swift test` and live on `webauthn.io`.
 
-## 13. Release signing
+---
 
-- `just testflight` archives and uploads with the App Store Connect API key `3A599XK56K` (Admin; `.p8` in `~/Sync/iOS`, not in the repo, or via CI in `.forgejo/workflows/testflight.yaml`) and an Apple Distribution certificate in the keychain, using the App Store provisioning profiles. `just upload` uploads an existing archive.
-- With an Admin-role key (`3A599XK56K`), `xcodebuild -allowProvisioningUpdates` can also create/regenerate provisioning profiles automatically.
-- The first `codesign` use of the distribution key needs a GUI approval ("Always Allow") in a Terminal session.
-- Exports run with a system-only `PATH` (Homebrew's rsync breaks Xcode's packaging).
+## 7. Rust CLI (`passage-cli`)
 
-## 12. GitHub: making a GitHub-hosted store effortless
+Native, cross-platform drop-in replacement for [FiloSottile/passage](https://github.com/FiloSottile/passage) supporting all standard commands and environment variables, plus:
 
-Today the user has to create a token, or copy a public key into GitHub's settings by hand. The goal is: tap "Connect GitHub", approve in the browser, pick the repository, done. After that the app holds **no GitHub credential at all**, only a hardware-bound SSH key that can reach exactly one repository.
+- `passage init [--classic] [--no-git] [--recovery]` — initializes `~/.passage/store` with post-quantum `age1pq1…` by default.
+- `passage ask [query] [--otp] [-f|--field <name>] [-c|--clip] [-p|--print] [--qr-ascii] [--relay <url>] [--timeout <sec>]` — requests a single Face ID–approved secret or TOTP from Passage on iPhone/Mac onto an unconfigured or untrusted host. QR, SAS, and status always print to `stderr`; secret prints to `stdout` (no trailing newline when piped).
+- `passage pair [--classic] [--no-reencrypt] [--no-push] [--relay <url>]` — two-way QR onboarding (auto-detects Flow A: desktop has store → add phone recipient; Flow B: unconfigured desktop → phone adds desktop, re-encrypts, and pushes).
+- `passage otp <entry>` — generates TOTP/HOTP codes natively.
+- `passage recipients [ls|add|rm|check]` — inspect, manage, and health-check `.age-recipients` (extended in v1.2 with `revoke` for offboarding).
+- `passage audit [...]` — local + opt-in breach/hygiene audit (v1.1; see §9).
+- `passage completions <shell>` — shell completions.
 
-### Authentication: a GitHub App with device flow, used only during setup
+Distribution via GitHub Releases (`cli-v*` tags, static binaries + `SHA256SUMS`) and `brew install convexio/tap/passage` (`github.com/convexio/homebrew-tap`).
 
-- **Register a "Passage" GitHub App** (owned by the developer account), not an OAuth App. GitHub Apps have fine-grained permissions, and the user picks which repositories the app may see when installing it.
-  - Repository permissions: *Contents: read & write* (create files for a new store), *Metadata: read* (required), *Administration: write* (to add deploy keys).
-  - Account permission: none. "Repository creation" is only requested in the "create a new store" flow (see G4).
-- **Device flow** (enabled in the app's settings). The web flow supports PKCE but still requires the client secret for the token exchange, and a secret can't be kept in an app binary. Device flow needs only the public client ID:
-  1. `POST https://github.com/login/device/code` returns a user code.
-  2. The app copies the code to the clipboard and opens `github.com/login/device` in an `ASWebAuthenticationSession` (same cookies as Safari, so usually already signed in).
-  3. The app polls `POST https://github.com/login/oauth/access_token` until approved.
-- **The token is short-lived and is never stored.** It lives in memory for the setup screen, then is dropped. User tokens expire after 8 hours anyway, and refreshing needs the client secret, so persisting them would be pointless.
+---
 
-### Setup flow
+## 8. Remote Transfer & Pairing Protocol (`passage-protocol` ↔ `RemoteTransfer` & `passage-relay`)
 
-1. **Connect GitHub** opens the device flow (above). If the app isn't installed for any repository, the next step links to the installation page (`github.com/apps/<app>/installations/new`).
-2. **Pick the repository.** List repos via `GET /user/installations/{id}/repositories`. For each candidate, check whether it looks like a passage store (`GET /repos/{o}/{r}/contents/.age-recipients`) and rank those first. Warn prominently if a repository is **public**: entries are encrypted, but file names (site names, usernames in paths) and history are visible.
-3. **Create a per-store SSH key** in the Secure Enclave. GitHub requires deploy keys to be unique per repository, so the device key from §6 becomes one key per git store.
-4. **Register it as a deploy key**: `POST /repos/{o}/{r}/keys` with title "Passage on <device name>" and `read_only: false`. The key never leaves the Secure Enclave, and its blast radius is one repository.
-5. **Clone over SSH** with GitHub's pinned host keys, so there's no fingerprint prompt.
-6. **Drop the token.** From then on, sync is plain git over SSH with the deploy key. Removing the device later is one click on GitHub ("Deploy keys" lists it by device name), and the app's "Close Store" also offers to delete the deploy key if the user signs in again.
+### Threat Model
+- **Active TLS interception:** Corporate MITM proxies may inspect outer TLS on either end; outer TLS is strictly proxy-traversal transport.
+- **Untrusted / malicious relay:** Sees only opaque bytes — never plaintext secrets, entry queries, hostnames, git URLs, or key swaps.
+- **Untrusted host isolation (`ask`):** No `.age` private key, git credential, or store listing ever touches the host; only one explicitly approved secret is released after Face ID + tap.
+- **Post-quantum confidentiality:** X-Wing (`ML-KEM-768 + X25519`) prevents harvest-now-decrypt-later attacks.
 
-### Getting the device's key into the store
+### Cryptographic Primitives (Exact Interop: Rust `passage-protocol` ↔ Apple CryptoKit `RemoteTransfer`)
+- **KEM:** X-Wing (`ML-KEM-768 + X25519`, `draft-connolly-cfrg-xwing-kem`, HPKE KEM ID `0x647a`): `pk_cli` = 1,216 B, `enc` = 1,120 B, 32 B seed → `SHAKE256(seed)` → `(d[32], z[32], sk_X[32])`.
+- **HPKE Ciphersuite:** `KEM = X-Wing (0x647a)`, `KDF = HKDF-SHA256 (0x0001)`, `AEAD = ChaCha20Poly1305 (0x0003)`.
+- **App → CLI Envelope (`HPKE Mode PSK`, `mode_psk = 0x02`, RFC 9180 §5.1.2):**
+  - `recipient_pk = pk_cli` (verified against `fp = SHA256(pk_cli)` from QR!)
+  - `psk = qr.psk` (16 B random secret carried exclusively in QR `#fragment`, never sent to relay)
+  - `psk_id = "passage-remote-v1"`
+  - `info = "passage-remote-v1-reply" || sid[16] || fp[32]`
+  - `aad = [version(1)] || [mode(1)] || sid[16] || fp[32]`
+  - Wire blob: `enc[1120] || ciphertext`
+- **CLI → App Metadata Envelope (`cli_meta`, optional):**
+  - `meta_key = HKDF-SHA256(ikm: psk, salt: sid, info: "passage-remote-v1-meta" || fp)[0..32]`
+  - `meta_nonce = HKDF-SHA256(ikm: psk, salt: sid, info: "passage-remote-v1-meta-nonce" || fp)[0..12]`
+  - AEAD: `ChaCha20Poly1305(meta_key, meta_nonce, cli_meta_json, aad: [version, mode] || sid || fp)`
+- **Relay Auth Tokens:**
+  - `wtok = HKDF-SHA256(ikm: psk, salt: sid, info: "passage-remote-v1-write-token")[0..32]`, CLI registers `wtok_hash = SHA256(wtok)` (single-use write auth)
+  - `rtok = 32 random bytes`, CLI registers `rtok_hash = SHA256(rtok)` (`Authorization: Bearer <b64u(rtok)>` for polling)
+- **Human Verification Code (SAS):**
+  - `SHA256("passage-remote-v1-sas" || sid || fp || psk)` → 6 Crockford Base32 chars (`XXX-XXX`, 30 bits), displayed on both CLI and Apple sheet.
 
-Cloning only gets ciphertext; the device must also become a recipient. With the token still in memory during setup:
+### QR Code URL & Binary Payload
+- Default relay: `https://passage.convexio.de/r#<base64url_nopad(binary_payload)>`
+- Custom `--relay`: `passage://r#<base64url_nopad(binary_payload)>`
+- All sensitive material lives exclusively in `#fragment` (never sent over HTTP per RFC 3986).
 
-- **Commit the device's recipient** to `.age-recipients` via the Contents API (`PUT /repos/{o}/{r}/contents/.age-recipients`), choosing the classic or post-quantum form to match the existing recipients (§4). Commit message: "Add <device name> (Passage) as recipient".
-- **Show the desktop step**: `git pull && passage reencrypt && git push`. This is unavoidable, since only a key that can already decrypt can re-encrypt.
-- **Show progress, not a dead end.** Tag stanzas can be matched against the device key without authentication (§3), so after each sync the store screen shows "12 of 40 entries readable on this device" until the desktop has re-encrypted. Entries not yet readable are greyed out with a short explanation.
+| Offset | Length | Field | Notes |
+| --- | --- | --- | --- |
+| 0 | 1 B | `version` | `0x01` |
+| 1 | 1 B | `mode` | `0x01` = `ask`, `0x02` = `pair` |
+| 2 | 16 B | `sid` | Random 128-bit session ID |
+| 18 | 32 B | `fp` | `SHA256(pk_cli)` (pins X-Wing public key) |
+| 50 | 16 B | `psk` | Random 128-bit pre-shared key |
+| 66 | 1 B | `flags` | Bit 0: `has_relay`, Bit 1: `has_query`, Bit 2: `want_otp`, Bit 3: `has_field` |
+| 67+ | var | TLV fields | `has_relay`: `u16_be len` + URL; `has_query`: `u16_be len` + query (≤ 128 B); `has_field`: `u16_be len` + field (≤ 64 B) |
 
-### Starting a store from the phone
+Fixed overhead = 67 B (90 base64url chars) → ~120 chars → QR Version 6 (41×41), rendered in 23 terminal lines with UTF-8 half-blocks (`▀▄█ `).
 
-For users with no store yet:
+### Stateless Relay HTTP API (`passage-relay`)
+- `GET /healthz` → `200 OK` (`ok`)
+- `GET /.well-known/apple-app-site-association` → `200 OK` (`applinks` for `Q28WZY8P75.de.convexio.passage`, path `/r`)
+- `GET /r` → `200 OK` (minimal fallback landing page; never sees `#fragment`)
+- `POST /v1/sessions` (≤ 16 KiB): registers `{ sid, pk_cli, wtok_hash, rtok_hash, cli_meta }` in memory with `TTL = 120s`, strict session cap (default 4,096), per-IP token-bucket rate limit → `201 Created`.
+- `GET /v1/sessions/{sid}` → `200 OK` `{ pk_cli, cli_meta }` (`404` unknown/expired, `409` already replied).
+- `POST /v1/sessions/{sid}/reply` (`Bearer <wtok>`, ≤ 16 KiB): constant-time `SHA256(wtok) == wtok_hash`, rejects duplicate writes (`409`), wakes long-poll → `204 No Content`.
+- `GET /v1/sessions/{sid}/reply?wait=25` (`Bearer <rtok>`): constant-time `SHA256(rtok) == rtok_hash`, long-polls up to 25 s (proxy-safe; `204` on poll timeout), returns `200 OK` `{ reply }` and **immediately deletes and zeroes** the session from memory.
 
-- **Create a private repository** (`POST /user/repos`; this step asks for *Repository creation* as an extra permission), with a README explaining the layout.
-- **Recovery kit is mandatory**, because a Secure Enclave key can't be backed up:
-  1. Generate a software X25519 (or post-quantum) recovery identity.
-  2. Add it to `.age-recipients`.
-  3. Show the secret key once as a QR code plus text for printing or saving in another password manager.
-  4. Never store it on the device.
-  5. Require the user to confirm by retyping a few characters, like wallet seed phrases.
-- **Desktop instructions** to clone the same repository into `~/.passage/store` and import the recovery key or add a desktop key.
+### Encrypted JSON Payloads
+- **`cli_meta` (`pair`):** `{ hostname, has_store, store_mode, git_remote, candidate_pq, candidate_classic }`
+- **`reply` (`ask`):** `{ status: "ok", secret, kind, entry }` or `{ status: "cancelled" }`
+- **`reply` (`pair`):**
+  - Flow A (`add_phone_recipient`): `{ status: "ok", action: "add_phone_recipient", device_name, recipient, recipient_pq, recipient_classic }`
+  - Flow B (`added_to_phone_store`): `{ status: "ok", action: "added_to_phone_store", device_name, store_mode, git_remote, branch, reencrypted }`
 
-### Staying in sync
+### Relay Hosting (`passage.convexio.de`)
+- Built from `Dockerfile.relay` as a static distroless image, non-root (`65532:65532`), read-only rootfs, dropped capabilities, `25m` CPU / `64Mi` RAM, completely stateless, self-hostable via `--relay`.
 
-- **Cheap change detection.** Before fetching, `GET /repos/{o}/{r}/git/ref/heads/<branch>` returns the remote head; skip the fetch if it equals the local head. This needs a token, though, so only for public repos. For private repos, `git ls-remote` over SSH is the equivalent and almost as cheap: it's what our transport's `*_LS` step already does, so expose it as `GitRepo.remoteHead()`.
-- **`BGAppRefreshTask`** runs that check plus a fetch in the background, so the store is current when the user opens the app or AutoFill. It needs no keys; the deploy key is usable without user presence.
-- **No push notifications.** Webhooks would need a server, which this app deliberately doesn't have.
+---
 
-### Implementation
+## 9. Security Audit & Credential Leakage Checking (v1.1 Design)
 
-- New `GitHubKit` module (no dependencies, `URLSession` + `Codable`): device flow, installations/repositories listing, contents read/write, deploy keys create/delete, repository creation. Tested against recorded fixtures; one opt-in live test.
-- `StoreModel`: per-store SSH key, store metadata records the GitHub repository and deploy key ID (for later removal).
-- UI: "Connect GitHub" as the first option on the welcome screen (above "Clone Git Repository…"), a repository picker, and a setup checklist screen (connected → key added → recipient committed → waiting for re-encryption → ready).
+To preserve Passage's zero-telemetry, zero-account, air-gap-capable posture, credential auditing uses a **tiered, strictly opt-in** design shared conceptually between `passage-cli` and `PassageKit`:
 
-### Milestones
+### Tier 1 — Local Hygiene Audit (Default, 100% Offline)
+Runs entirely on-device / locally in memory with **zero network traffic**:
+- **Reused passwords:** Computes `SHA-256(entry.password)` in memory across decrypted entries and flags shared clusters. Password hashes are **never** written to `AutoFillIndex` or disk.
+- **Weak passwords:** Local strength estimation (`zxcvbn`-style scoring + small bundled top-10k common-password list).
+- **Missing 2FA / passkey hints:** Flags password entries with `otp == nil` and no corresponding passkey entry.
+- **Recipient & key hygiene:** Flags single-recipient folders (no recovery key), mixed classic/PQ recipient sets, and entries unreadable by current identities.
 
-| # | Deliverable | Depends on |
+### Tier 2 — Opt-In Breach Checking (HIBP k-Anonymity & Offline Datasets)
+Never runs automatically in the background; triggered only by explicit user action:
+- **Online k-Anonymity (`api.pwnedpasswords.com/range/{5-hex}`):**
+  - Computes `SHA-1(entry.password)` locally (Apple `CryptoKit.Insecure.SHA1` / Rust `sha1`).
+  - Sends **only the first 5 hex characters** (20 bits) and matches the returned suffixes + breach counts locally.
+  - **Privacy hardening:**
+    - Always sends `Add-Padding: true` to normalize response sizes against traffic analysis.
+    - Deduplicates prefixes across the store before querying (hides password reuse multiplicity) and shuffles request order.
+    - For single-entry checks, mixes in a small batch of random dummy prefixes in parallel.
+    - Skips entries where `password == nil` (OTP-only entries, passkeys, raw keys).
+- **Self-hosted & Air-Gapped Modes (CLI + optional setting):**
+  - `--hibp-url <url>`: point queries at an internal/self-hosted HIBP range mirror (paralleling `--relay`).
+  - `--offline <path>`: check locally against a downloaded HIBP SHA-1 hash dump or Bloom/Xor filter with zero network calls.
+
+### Passage-Specific UX Constraints
+- **Per-file `.age` decryption:** Unlike SQLite-vault managers, Passage decrypts one `.age` file per entry.
+  - **Single-entry check** in `EntryView` / `EntryEditorView` is essentially free (the entry is already decrypted in memory).
+  - **Full-store audit** runs inside a single unlock session for Secure Enclave / software identities; if entries require a **touch-required YubiKey**, the UI/CLI warns up front and allows skipping hardware-touch entries rather than demanding hundreds of taps.
+- **CLI interface:** `passage audit [--breach] [--hibp-url <url>] [--offline <path>] [--json]` — human-readable report by default, structured JSON for automated ISO 27001 / CI hygiene checks.
+- **Privacy policy update:** Document in `docs/privacy.md` that `api.pwnedpasswords.com` is only contacted when the user explicitly initiates a breach check and receives only padded 5-character SHA-1 prefixes.
+
+---
+
+## 10. Distribution, Apple Identity & Release Infrastructure
+
+- **Apple Developer Organization:** **Convexio GmbH**, Team ID **`Q28WZY8P75`**.
+  - Bundle ID: `de.convexio.passage` (extensions: `de.convexio.passage.autofill`, `de.convexio.passage.controls`).
+  - App Group: `group.de.convexio.passage`.
+  - Keychain Access Group: `Q28WZY8P75.de.convexio.passage.shared`.
+  - Associated Domains: `applinks:passage.convexio.de` + `passage://` custom URL scheme.
+- **Release Signing & TestFlight:**
+  - Local: `just testflight` / `just upload` using App Store Connect Admin API key `3A599XK56K` (`.p8` outside repo in `~/Sync/iOS`) and Apple Distribution certificate.
+  - Headless CI: `.forgejo/workflows/testflight.yaml` (manual `workflow_dispatch` for `ios`, `macos`, or `both` on `macos-arm64`), installing provisioning profiles via `scripts/asc_profiles.py` and archiving via `just testflight-ci` / `just testflight-mac-ci`.
+- **App Store Compliance:**
+  - Export compliance: uses only standard algorithms (`ITSAppUsesNonExemptEncryption = NO`).
+  - Reviewability: onboarding ships a "Try with demo store" option generating a local store + identity so reviewers don't need git or a desktop key.
+  - App Privacy label: **Data Not Collected**.
+  - Licensing acknowledgements: `age-plugin-se` (MIT), C2SP/CCTV test vectors (CC0), EFF wordlist (CC BY 3.0 US), libgit2 (GPLv2 with linking exception), `swift-nio-ssh` (Apache 2.0), `yubikit-swift` (Apache 2.0).
+- **CLI & Relay CI:**
+  - `.forgejo/workflows/check.yaml`: scoped Swift (`just test`, `just build`, `just build-mac`) and Rust (`cargo deny`, `cargo clippy`, `cargo test` with `sccache`), plus `ops/ci-kit` secrets scanning and verified-tree reuse.
+  - `.forgejo/workflows/relay.yaml`: publishes `passage-relay` OCI image.
+  - GitHub Actions release workflow on `cli-v*` tags: cross-compiled binaries + `SHA256SUMS` + automated PR/update to `convexio/homebrew-tap`.
+
+---
+
+## 11. Consolidated Roadmap & Status
+
+### Phase 1 — v1.0 Ship & Stabilize *(Current Priority)*
+
+| Milestone | Scope | Status |
 | --- | --- | --- |
-| G1 ✅ | GitHub App registration, device flow, repository picker, deploy key + SSH clone, token dropped | M4 (done) |
-| G2 ✅ | Per-store SSH keys; "Close Store" removes the deploy key (re-auth) | G1 |
-| G3 ✅ | Commit the device recipient, readable-entries progress, desktop instructions | M5 (writes) |
-| G4 ✅ | Create a new store from the phone, recovery kit | G3 |
-| G5 ✅ | Background refresh with cheap remote-head checks | G1 |
+| M0 | Repo skeleton, `PassageKit` package, `justfile`, CI | ✅ Done |
+| M1 | `AgeCrypto`: X25519, X-Wing, scrypt, armor, STREAM, `tag`, `piv-p256` + 147 CCTV vectors | ✅ Done |
+| M2 | `KeyStore`: SE tagged keys (`p256tag`, `mlkem768p256tag`), imported keys, unlock sessions | 🟡 Code done; final on-device checklist below |
+| M3 | Files folder backend (`NSFilePresenter`/`NSFileCoordinator`), tree, search, entry view, copy, TOTP | 🟡 Code done; final on-device checklist below |
+| M4 | `GitSync`: vendored libgit2 v1.9.2, HTTPS + `swift-nio-ssh` (SE P-256 & Ed25519), TOFU `known_hosts` | ✅ Done |
+| M5 | Writes: create/edit/move/delete, multi-recipient encryption, conflict copies, re-encrypt | ✅ Done |
+| G1–G5 | `GitHubKit`: `passage-for-ios` device flow, per-store SE deploy keys, recipient commit, new store + recovery kit, `BGAppRefreshTask` | ✅ Done |
+| M6 | AutoFill extension (`de.convexio.passage.autofill`): passwords, OTP, passkeys, text insertion | 🟡 Core verified on device; OTP/Files-folder checks remaining |
+| M7 | SSH recipients, App Intents, Shortcuts, Control Center `Controls` extension (`de.convexio.passage.controls`) | ✅ Done |
+| M8 | YubiKey via `yubikit-swift` 1.4.0 (NFC & USB-C, `piv-p256`) | 🟡 Built; awaiting physical YubiKey verification |
+| CLI & Relay | `passage-age`, `passage-protocol`, `passage-cli` (`init`/`ask`/`pair`/`otp`/`recipients`), `passage-relay`, `RemoteTransfer` + `RemoteTransferSheet` | ✅ Implemented; awaiting first `cli-v1.0.0` release & live `passage.convexio.de` deploy |
+| Identity & CI | Migrated Apple Developer identity to Convexio GmbH (`Q28WZY8P75` / `de.convexio.passage`) + headless TestFlight workflow | ✅ Done |
+| M9 | Final on-device checklist, hardening review, App Store submission, `cli-v1.0.0` + Homebrew tap + `convexio.de` listing | ⏳ Next |
 
-G1 status: `GitHubKit` (device flow, installations/repositories, contents probe, deploy keys) and the Connect GitHub sheet are built and tested against stubbed responses. Per-store SSH keys (G2's first half) are in. Verified live in the Simulator against github.com on 2026-11-08: device flow sign-in, installation repositories, deploy key "Passage on <device>" (ecdsa-sha2-nistp256 from the Secure Enclave, read/write) added to a private test repo, SSH clone, decrypt, and a token-free SSH pull on relaunch. The GitHub App is https://github.com/apps/passage-for-ios (client ID in `AppConfig`, no client secret or private key exists). All GitHubKit traffic uses an ephemeral, cache-less URLSession: GitHub sends ETags on the token endpoint, and `URLSession.shared` answered device-flow polls from cache (and could have cached tokens on disk).
+#### Remaining On-Device Verification Checklist (for M9)
+Verified on earlier TestFlight builds: device key + QR, `NSFilePresenter` live refresh, single Face ID on open, AutoFill in Safari & QuickType, Control Center Sync & Search, Passkey registration & sign-in on `webauthn.io` (including push to GitHub & KeePassXC interop), Connect GitHub.
 
-G4 status: an empty store (no `.age-recipients`, no entries; e.g. a new GitHub repo) shows "Set Up This Store". The sheet generates a recovery identity (post-quantum by default, X25519 optional), shows it once (QR, text, copy with expiry, Save to Files, Print), asks for its last 6 characters, then writes `.age-recipients` (device + recovery) and a README, commits on `main` and pushes, setting up tracking. The app never stores the recovery key. Instead of asking for repository-creation permission, the repository picker links to github.com/new. Verified in the Simulator against an empty bare repo on 2026-11-09.
+Remaining items to verify on a Convexio-signed TestFlight build (`de.convexio.passage`):
+- [ ] `age -r <age1tag…>` / `age -r <age1tagpq…>` opened via "Decrypt a File" (single Face ID).
+- [ ] Unlock policy ("Every Time" vs "After 1 Minute") and immediate lock on backgrounding.
+- [ ] Unreadable file fails without Face ID prompt; cancelling Face ID shows clean message.
+- [ ] Import `AGE-SECRET-KEY-1…` and decrypt with SE-wrapped key; verify `biometryCurrentSet` invalidation on Face ID change.
+- [ ] Keys survive an app update under `Q28WZY8P75.de.convexio.passage.shared`; app switcher privacy cover active.
+- [ ] Files-folder store (iCloud Drive + Working Copy), evicted `.icloud` download, and AutoFill with a Files-folder store.
+- [ ] Clipboard expiry + `.localOnly` (does not leak via Universal Clipboard).
+- [ ] TOTP parity with `oathtool`; AutoFill OTP + text insertion; Shortcuts intents.
+- [ ] GitHub SSH clone with SE deploy key + non-GitHub SSH TOFU prompt + Known Hosts list.
+- [ ] YubiKey 5 over NFC and USB-C (PIN prompt, single tap, retry count, cached PIN until lock).
+- [ ] Offline passkey creation ("Saved on this iPhone" → pushed on next sync) and hybrid cross-device passkey QR via Camera app.
+- [ ] End-to-end `passage ask` and `passage pair` via live `https://passage.convexio.de`.
 
-**Open:** the GitHub App has to be registered under your account; it needs a name, a homepage, and device flow enabled. Its client ID is public and goes into the app. App Review: the demo store keeps working without GitHub, so review doesn't depend on a GitHub account.
+### Phase 2 — v1.1: Security Audit & Credential Hygiene
+- Implement `passage audit` in `cli/crates/passage-cli` (local reused/weak/2FA/recipient checks + opt-in `--breach` HIBP k-anonymity with padding/dedup/shuffle + `--hibp-url` + `--offline` + `--json`).
+- Implement matching audit engine in `PassageKit` + SwiftUI **Security Audit** screen + single-entry breach check in `EntryView` / `EntryEditorView` (with graceful warning/skip for touch-required YubiKey entries).
+- Update `docs/privacy.md` to document opt-in HIBP prefix queries.
 
-## 14. Passkeys
+### Phase 3 — v1.2+: Portfolio Synergy & Team Governance *(Demand-Driven)*
+- **Obsigio Mobile Approval Bridge:** Extend `passage-protocol` / `RemoteTransfer` so Passage iOS/macOS acts as a Secure Enclave–backed mobile approval device for `obsigio broker` (Face ID + SAS approval for agent secret injection, Cedar escalations, and break-glass sessions).
+- **Team Offboarding & Key Rotation (`passage recipients revoke <key>`):** Remove a departing team member's key across `.age-recipients`, re-encrypt affected files, and emit the exact manifest of previously accessible entries that must be rotated (ISO 27001 A.5.18 / DORA evidence).
+- **Ecosystem Polish:** Bidirectional Credential Exchange (Apple Passwords / KeePassXC import & export), Passkey PRF extension, iOS 26 Signal API polish, and documented integration guides for **Seponio** and **Strataplane**.
 
-Passkeys live in the store as ordinary age-encrypted entries, so they work on every platform the store reaches.
+---
 
-- **Format:** KeePassXC's attributes (`KPEX_PASSKEY_RELYING_PARTY`, `_USERNAME`, `_CREDENTIAL_ID`, `_USER_HANDLE`, `_PRIVATE_KEY_PEM`, `_FLAG_BE`, `_FLAG_BS`). The PKCS#8 PEM is a `key: |` multiline value. New passkeys go to `passkeys/<rp id>/<user>`.
-- **Key protection:** the ES256 key is a software key and exportable, which is the point: it works on Linux and in KeePassXC too. Its protection is the store's: the Secure Enclave or YubiKey protects the age identity, not the passkey. Device-bound Secure Enclave passkeys could be offered later for sites that don't need portability.
-- **Sign-in** (AutoFill): the system calls `provideCredentialWithoutUserInteraction` first; Face ID can't be shown there, so Passage answers "user interaction required" and iOS opens its UI. The preselected entry is decrypted once the sheet is up (Face ID is refused with `notInteractive` while it animates in, so it retries, then offers "Continue with Face ID"). In the list, passkeys for the exact RP ID (and the site's allowed credential IDs) are offered → decrypt (Face ID) → assertion with flags UP|UV|BE|BS and counter 0 (synced passkeys can't keep a counter). QuickType passkey identities go through the same path.
-- **Registration** (AutoFill): user verification (`deviceOwnerAuthentication`) → new key → saved, committed and **pushed from the extension**. Encrypting needs only the recipients' public keys, so no Face ID for the key. If the push fails, the commit stays in the shared clone and the app pushes it on its next sync; the sheet says so. Existing passkeys in `excludedCredentials` → `matchedExcludedCredential`.
-- **Other devices (QR code):** a desktop browser's "use a phone" QR code (`FIDO:/…`, hybrid transport) is handled by iOS: the Camera app runs the BLE proximity check and the tunnel, then calls the same registration and assertion entry points. Passage doesn't implement hybrid itself: it needs BLE service-data advertising, which public CoreBluetooth can't do. The in-app scanner only points to the Camera app.
-- **Concurrency:** app and extensions serialize git work with a `flock` on `.git/passage.lock` (`ProcessLock`), held across write → commit → sync.
-- **Verification:** registration and assertion are checked by py_webauthn in `swift test`. In the Simulator, a passkey saved through the extension's save path was committed, pushed, encrypted to all three recipients, and decrypted on the Mac with plain `age` to the KeePassXC format.
-- **Later:** PRF extension, iOS 26 signal API (credential updates/deletes), Credential Exchange import from Apple Passwords, KeePassXC export/import helpers.
+## 12. Key Technical Constraints & Resolved Notes
+
+- **Mixed PQ and classic recipients:** `age` forbids encrypting one file to both PQ and classic recipients. Passage's Secure Enclave identity holds both P-256 and ML-KEM keys so it can decrypt either, and onboarding/pairing automatically selects `age1tag` or `age1tagpq` to match the store's existing `.age-recipients`.
+- **CryptoKit X-Wing interop (resolved):** `CryptoKit.XWingMLKEM768X25519` with `seedRepresentation` matches `age -pq` and Rust `passage-age` across all hybrid CCTV vectors.
+- **libgit2 on iOS (resolved):** Vendored upstream `v1.9.2` built via SwiftPM with a custom `swift-nio-ssh` subtransport; avoids unmaintained third-party forks and OpenSSL/libssh2.
+- **Non-built-in `age` plugins on iOS:** Third-party desktop plugins (other than `se`, `tag`, `yubikey`) cannot run on iOS; folders requiring them remain read-only with a clear explanation.
+- **YubiKey in AutoFill:** CoreNFC is unavailable in iOS app extensions; YubiKey decryption is supported in the main app (NFC & USB-C), while AutoFill uses Face ID / Secure Enclave keys.
