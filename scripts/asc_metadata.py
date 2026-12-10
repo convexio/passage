@@ -7,7 +7,7 @@ import re, sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from asc import api
 
-APP = "6832289479"
+APP = "6845582013"
 ROOT = pathlib.Path(__file__).parent.parent
 META = (ROOT / "AppStore/metadata.md").read_text()
 
@@ -47,7 +47,7 @@ print("age rating: none of the categories apply")
 version = next(v for v in api("GET", f"/v1/apps/{APP}/appStoreVersions")["data"]
                if v["attributes"]["appStoreState"] == "PREPARE_FOR_SUBMISSION")
 api("PATCH", f"/v1/appStoreVersions/{version['id']}", {"data": {"type": "appStoreVersions", "id": version["id"],
-    "attributes": {"copyright": "2026 Enno Richter"}}})
+    "attributes": {"copyright": "2026 Convexio GmbH"}}})
 vloc = next(l for l in api("GET", f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations")["data"]
             if l["attributes"]["locale"] == "en-US")
 api("PATCH", f"/v1/appStoreVersionLocalizations/{vloc['id']}", {"data": {"type": "appStoreVersionLocalizations", "id": vloc["id"],

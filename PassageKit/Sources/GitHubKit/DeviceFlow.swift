@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-let log = Logger(subsystem: "de.nerdworks.passage", category: "GitHub")
+let log = Logger(subsystem: "de.convexio.passage", category: "GitHub")
 
 extension URLError {
     /// Errors from a dropped or not-yet-available connection, worth retrying. Typical after the

@@ -31,7 +31,7 @@ pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 pub const DEFAULT_TTL_SECS: u64 = 120;
 pub const DEFAULT_MAX_SESSIONS: usize = 4096;
 pub const DEFAULT_MAX_BODY_BYTES: usize = 16384;
-pub const DEFAULT_APPLE_APP_ID: &str = "D7DW22G9T5.de.nerdworks.passage";
+pub const DEFAULT_APPLE_APP_ID: &str = "Q28WZY8P75.de.convexio.passage";
 pub const DEFAULT_RATE_LIMIT_PER_MIN: u32 = 20;
 pub const DEFAULT_RATE_LIMIT_BURST: u32 = 10;
 pub const MAX_LONG_POLL_SECS: u64 = 25;
@@ -218,7 +218,9 @@ impl RateLimiter {
             tokens: self.burst,
             last_refill: now,
         });
-        let elapsed = now.saturating_duration_since(bucket.last_refill).as_secs_f64();
+        let elapsed = now
+            .saturating_duration_since(bucket.last_refill)
+            .as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * self.rate_per_sec).min(self.burst);
         bucket.last_refill = now;
 
@@ -301,10 +303,7 @@ pub fn router(config: Config) -> Router {
         .route("/r", get(landing_page))
         .route("/v1/sessions", post(create_session))
         .route("/v1/sessions/{sid}", get(get_session))
-        .route(
-            "/v1/sessions/{sid}/reply",
-            post(post_reply).get(get_reply),
-        )
+        .route("/v1/sessions/{sid}/reply", post(post_reply).get(get_reply))
         .layer(DefaultBodyLimit::max(max_body))
         .with_state(state)
 }
@@ -511,10 +510,7 @@ async fn create_session(
     StatusCode::CREATED
 }
 
-async fn get_session(
-    State(state): State<Arc<AppState>>,
-    Path(sid_b64): Path<String>,
-) -> Response {
+async fn get_session(State(state): State<Arc<AppState>>, Path(sid_b64): Path<String>) -> Response {
     let Ok(sid) = decode_fixed::<SID_LEN>(&sid_b64) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -536,10 +532,7 @@ async fn get_session(
 
     let resp = SessionGetResponse {
         pk_cli: URL_SAFE_NO_PAD.encode(&entry.pk_cli),
-        cli_meta: entry
-            .cli_meta
-            .as_ref()
-            .map(|m| URL_SAFE_NO_PAD.encode(m)),
+        cli_meta: entry.cli_meta.as_ref().map(|m| URL_SAFE_NO_PAD.encode(m)),
     };
     (
         StatusCode::OK,
