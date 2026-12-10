@@ -286,6 +286,21 @@ pub enum RecipientsCommand {
         /// Exact recipient string or unique substring to remove
         recipient: String,
     },
+    /// Offboard/revoke a recipient across all .age-recipients files, re-encrypt affected entries,
+    /// and output the rotation manifest of credentials the key could access
+    Revoke {
+        /// Preview affected folders and entries to rotate without modifying files
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// Remove the recipient from .age-recipients without re-encrypting entries
+        #[arg(long = "no-reencrypt")]
+        no_reencrypt: bool,
+        /// Output machine-readable JSON revocation and rotation manifest
+        #[arg(long = "json")]
+        json: bool,
+        /// Exact recipient string or unique substring to revoke across the store
+        recipient: String,
+    },
 }
 
 #[derive(Debug, Args)]
