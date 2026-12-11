@@ -220,7 +220,7 @@ private struct FolderSidebar: View {
         return nodes(in: "") ?? []
     }
 
-    var body: some View {
+    private var listContent: some View {
         List(selection: $selection) {
             Label("All Passwords", systemImage: "key.horizontal")
                 .badge(store.snapshot.entries.count)
@@ -234,11 +234,20 @@ private struct FolderSidebar: View {
                 }
             }
         }
-        #if os(macOS) && DEBUG
-            .listStyle(UserDefaults.standard.string(forKey: "PassageSnapshot") != nil ? .inset : .sidebar)
-        #else
-            .listStyle(.sidebar)
-        #endif
+    }
+
+    var body: some View {
+        Group {
+            #if os(macOS) && DEBUG
+                if UserDefaults.standard.string(forKey: "PassageSnapshot") != nil {
+                    listContent.listStyle(.inset)
+                } else {
+                    listContent.listStyle(.sidebar)
+                }
+            #else
+                listContent.listStyle(.sidebar)
+            #endif
+        }
         .refreshable { await store.sync() }
     }
 }
