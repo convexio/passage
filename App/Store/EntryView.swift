@@ -299,7 +299,10 @@ private struct ValueRow: View {
                 Text(label).font(.caption).foregroundStyle(.secondary)
                 Text(value).foregroundStyle(.primary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .tint(.primary)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { copy(label, value) }
@@ -328,7 +331,10 @@ private struct SecretRow: View {
                         .foregroundStyle(.primary)
                         .privacySensitive()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .tint(.primary)
             Spacer()
             Button(revealed ? "Hide" : "Show", systemImage: revealed ? "eye.slash" : "eye") { revealed.toggle() }
@@ -371,7 +377,9 @@ private struct OTPRow: View {
                         .frame(width: 36, height: 36)
                     }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .tint(.primary)
         }
     }
