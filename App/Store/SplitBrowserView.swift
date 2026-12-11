@@ -177,7 +177,14 @@ struct SplitBrowserView: View {
                     try? await Task.sleep(for: .seconds(1))
                     columns = .all
                 }
-            case "search": query = arg
+            case "search":
+                query = arg
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if selection == nil, let first = store.snapshot.search(arg).first {
+                        selection = first
+                    }
+                }
             case "keys":
                 selection = EntryPath("social/mastodon")
                 sheet = .keys
@@ -213,7 +220,7 @@ private struct FolderSidebar: View {
         return nodes(in: "") ?? []
     }
 
-    var body: some View {
+    private var listContent: some View {
         List(selection: $selection) {
             Label("All Passwords", systemImage: "key.horizontal")
                 .badge(store.snapshot.entries.count)
@@ -227,7 +234,20 @@ private struct FolderSidebar: View {
                 }
             }
         }
-        .listStyle(.sidebar)
+    }
+
+    var body: some View {
+        Group {
+            #if os(macOS) && DEBUG
+                if UserDefaults.standard.string(forKey: "PassageSnapshot") != nil {
+                    listContent.listStyle(.inset)
+                } else {
+                    listContent.listStyle(.sidebar)
+                }
+            #else
+                listContent.listStyle(.sidebar)
+            #endif
+        }
         .refreshable { await store.sync() }
     }
 }

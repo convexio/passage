@@ -23,6 +23,7 @@ struct KeysView: View {
                 Text("This Device")
             } footer: {
                 Text("Created in the Secure Enclave. It can't be exported, so make sure your store has another recipient you can recover with.")
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section {

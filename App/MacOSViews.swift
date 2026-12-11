@@ -332,6 +332,7 @@ struct MacSnapshotObserver: NSViewRepresentable {
             }
 
             window.sharingType = .readOnly
+            NSApp.setActivationPolicy(.regular)
             let targetSize = NSSize(width: 1280, height: 800)
             let origin: NSPoint
             if let visible = window.screen?.visibleFrame {
