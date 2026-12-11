@@ -179,8 +179,11 @@ struct SplitBrowserView: View {
                 }
             case "search":
                 query = arg
-                if let first = store.snapshot.search(arg).first {
-                    selection = first
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if selection == nil, let first = store.snapshot.search(arg).first {
+                        selection = first
+                    }
                 }
             case "keys":
                 selection = EntryPath("social/mastodon")
@@ -231,7 +234,11 @@ private struct FolderSidebar: View {
                 }
             }
         }
-        .listStyle(.sidebar)
+        #if os(macOS) && DEBUG
+            .listStyle(UserDefaults.standard.string(forKey: "PassageSnapshot") != nil ? .inset : .sidebar)
+        #else
+            .listStyle(.sidebar)
+        #endif
         .refreshable { await store.sync() }
     }
 }
