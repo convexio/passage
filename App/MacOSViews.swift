@@ -1,8 +1,10 @@
 #if os(macOS)
 import AppKit
+import ImageIO
 import KeyStore
 import PassStore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Native macOS Settings window (⌘,).
 struct MacSettingsView: View {
@@ -296,6 +298,165 @@ struct WindowSharingObserver: NSViewRepresentable {
         }
     }
 }
+
+#if DEBUG
+/// Automated App Store screenshot capture for headless/CI macOS runs.
+/// Pass `-PassageSnapshot /path/to/out.png` (optionally `-PassageSnapshotDelay 2.5`
+/// and `-PassageAppearance light|dark`) to render the window + any attached sheet as
+/// an exact 2560×1600 opaque RGB PNG and terminate.
+struct MacSnapshotObserver: NSViewRepresentable {
+    func makeNSView(context: Context) -> SnapshotView { SnapshotView() }
+    func updateNSView(_ nsView: SnapshotView, context: Context) {}
+
+    final class SnapshotView: NSView {
+        private var scheduled = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard !scheduled, let window,
+                let path = UserDefaults.standard.string(forKey: "PassageSnapshot"), !path.isEmpty
+            else { return }
+            scheduled = true
+            Task { @MainActor in
+                await Self.capture(window: window, to: path)
+            }
+        }
+
+        @MainActor
+        private static func capture(window: NSWindow, to path: String) async {
+            let appearanceName: NSAppearance.Name =
+                UserDefaults.standard.string(forKey: "PassageAppearance") == "dark" ? .darkAqua : .aqua
+            if let appearance = NSAppearance(named: appearanceName) {
+                NSApp.appearance = appearance
+                window.appearance = appearance
+            }
+
+            window.sharingType = .readOnly
+            let targetSize = NSSize(width: 1280, height: 800)
+            let origin: NSPoint
+            if let visible = window.screen?.visibleFrame {
+                origin = NSPoint(
+                    x: max(visible.minX, visible.midX - targetSize.width / 2),
+                    y: max(visible.minY, visible.midY - targetSize.height / 2)
+                )
+            } else {
+                origin = NSPoint(x: 40, y: 40)
+            }
+            window.setFrame(NSRect(origin: origin, size: targetSize), display: true)
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+
+            let delay = UserDefaults.standard.double(forKey: "PassageSnapshotDelay")
+            try? await Task.sleep(for: .seconds(delay > 0 ? delay : 2.5))
+
+            window.layoutIfNeeded()
+            guard let frameView = window.contentView?.superview ?? window.contentView else {
+                fputs("SNAPSHOT_ERROR=no_frame_view\n", stderr)
+                NSApp.terminate(nil)
+                return
+            }
+            frameView.layoutSubtreeIfNeeded()
+
+            let outWidth = 2560
+            let outHeight = 1600
+            let scaleX = CGFloat(outWidth) / max(frameView.bounds.width, 1)
+            let scaleY = CGFloat(outHeight) / max(frameView.bounds.height, 1)
+
+            guard let mainImage = renderView(frameView, scaleX: scaleX, scaleY: scaleY) else {
+                fputs("SNAPSHOT_ERROR=render_main_failed\n", stderr)
+                NSApp.terminate(nil)
+                return
+            }
+
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            guard let ctx = CGContext(
+                data: nil,
+                width: outWidth,
+                height: outHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else {
+                fputs("SNAPSHOT_ERROR=cgcontext_failed\n", stderr)
+                NSApp.terminate(nil)
+                return
+            }
+
+            ctx.interpolationQuality = .high
+            ctx.setFillColor(NSColor.windowBackgroundColor.cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
+            ctx.draw(mainImage, in: CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
+
+            if let sheet = window.attachedSheet,
+                let sheetView = sheet.contentView?.superview ?? sheet.contentView
+            {
+                sheet.layoutIfNeeded()
+                sheetView.layoutSubtreeIfNeeded()
+                if let sheetImage = renderView(sheetView, scaleX: scaleX, scaleY: scaleY) {
+                    ctx.setFillColor(CGColor(gray: 0, alpha: 0.22))
+                    ctx.fill(CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
+
+                    let relX = (sheet.frame.minX - window.frame.minX) * scaleX
+                    let relY = (sheet.frame.minY - window.frame.minY) * scaleY
+                    let relW = sheet.frame.width * scaleX
+                    let relH = sheet.frame.height * scaleY
+                    ctx.saveGState()
+                    ctx.setShadow(
+                        offset: CGSize(width: 0, height: -18),
+                        blur: 48,
+                        color: CGColor(gray: 0, alpha: 0.35)
+                    )
+                    ctx.draw(sheetImage, in: CGRect(x: relX, y: relY, width: relW, height: relH))
+                    ctx.restoreGState()
+                }
+            }
+
+            guard let finalImage = ctx.makeImage() else {
+                fputs("SNAPSHOT_ERROR=make_image_failed\n", stderr)
+                NSApp.terminate(nil)
+                return
+            }
+
+            let url = URL(fileURLWithPath: path)
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                fputs("SNAPSHOT_ERROR=destination_failed\n", stderr)
+                NSApp.terminate(nil)
+                return
+            }
+            CGImageDestinationAddImage(dest, finalImage, nil)
+            if CGImageDestinationFinalize(dest) {
+                print("SNAPSHOT_WRITTEN=\(path)")
+            } else {
+                fputs("SNAPSHOT_ERROR=finalize_failed\n", stderr)
+            }
+            NSApp.terminate(nil)
+        }
+
+        @MainActor
+        private static func renderView(_ view: NSView, scaleX: CGFloat, scaleY: CGFloat) -> CGImage? {
+            let pw = max(1, Int((view.bounds.width * scaleX).rounded()))
+            let ph = max(1, Int((view.bounds.height * scaleY).rounded()))
+            guard let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: pw,
+                pixelsHigh: ph,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) else { return nil }
+            rep.size = view.bounds.size
+            view.cacheDisplay(in: view.bounds, to: rep)
+            return rep.cgImage
+        }
+    }
+}
+#endif
 
 /// Observes macOS system lock/sleep, activation, termination and runs periodic git sync.
 @MainActor

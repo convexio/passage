@@ -39,10 +39,32 @@ enum PendingRoute: Equatable {
 /// sees the same unlock session and store as the UI.
 @MainActor
 enum PassageEnvironment {
-    static let model = AppModel.live()
-    static let store = StoreModel(
-        defaults: AppModel.sharedDefaults,
-        secrets: KeychainSecretStore(service: AppConfig.keychainService + ".git", accessGroup: AppConfig.keychainAccessGroup))
+    static let model: AppModel = {
+        #if DEBUG
+            if UserDefaults.standard.bool(forKey: "PassageDemo") {
+                return AppModel(
+                    secrets: InMemorySecretStore(),
+                    defaults: UserDefaults(suiteName: "de.convexio.passage.demo") ?? .standard
+                )
+            }
+        #endif
+        return AppModel.live()
+    }()
+
+    static let store: StoreModel = {
+        #if DEBUG
+            if UserDefaults.standard.bool(forKey: "PassageDemo") {
+                return StoreModel(
+                    defaults: UserDefaults(suiteName: "de.convexio.passage.demo") ?? .standard,
+                    secrets: InMemorySecretStore()
+                )
+            }
+        #endif
+        return StoreModel(
+            defaults: AppModel.sharedDefaults,
+            secrets: KeychainSecretStore(service: AppConfig.keychainService + ".git", accessGroup: AppConfig.keychainAccessGroup)
+        )
+    }()
 
     /// The store, opened and scanned (intents can run before any UI has appeared).
     static func loadedStore() async throws -> StoreModel {

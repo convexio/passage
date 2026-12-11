@@ -178,7 +178,12 @@ struct SplitBrowserView: View {
                     columns = .all
                 }
             case "search": query = arg
-            case "keys": sheet = .keys
+            case "keys":
+                selection = EntryPath("social/mastodon")
+                sheet = .keys
+            case "audit":
+                selection = EntryPath("social/mastodon")
+                sheet = .audit
             case "settings": sheet = .settings
             case "autofill": debugAutoFill = arg
             default: break

@@ -129,7 +129,10 @@ public final class IdentityStore: Sendable {
             tag = TagIdentity(key: key)
             kind = .secureEnclave
         } else {
-            #if targetEnvironment(simulator)
+            #if targetEnvironment(simulator) || DEBUG
+                #if !targetEnvironment(simulator)
+                    guard protection == .unprotected else { throw .secureEnclaveUnavailable }
+                #endif
                 let key: SoftwareTagKey
                 do {
                     key = try SoftwareTagKey(postQuantum: true)
