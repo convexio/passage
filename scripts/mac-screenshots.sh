@@ -14,10 +14,13 @@ mkdir -p "$OUT_DIR"
 echo "Building Debug macOS Passage.app..."
 xcodebuild -project Passage.xcodeproj -scheme Passage \
     -configuration Debug \
-    -destination 'platform=macOS' \
+    -destination 'platform=macOS,arch=arm64' \
     -derivedDataPath "$DERIVED" \
-    CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
     build -quiet
+
+# Ad-hoc sign without restricted entitlements so arm64 macOS executes the binary with no provisioning profile.
+codesign --force --deep --sign - "${DERIVED}/Build/Products/Debug/Passage.app"
 
 if [ ! -x "$APP_BIN" ]; then
     echo "error: expected binary at $APP_BIN" >&2
