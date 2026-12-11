@@ -207,8 +207,18 @@ final class StoreModel {
     func openDemoStore(using model: AppModel, protection: KeyStore.KeyProtection? = nil) {
         guard let device = model.deviceIdentity ?? model.createDeviceIdentity(name: "This Device", protection: protection) else { return }
         do {
-            let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConfig.appGroup)
-                ?? URL.applicationSupportDirectory
+            let base: URL
+            #if DEBUG
+                if UserDefaults.standard.bool(forKey: "PassageDemo") {
+                    base = FileManager.default.temporaryDirectory
+                } else {
+                    base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConfig.appGroup)
+                        ?? URL.applicationSupportDirectory
+                }
+            #else
+                base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConfig.appGroup)
+                    ?? URL.applicationSupportDirectory
+            #endif
             let root = base.appending(path: "Demo Store", directoryHint: .isDirectory)
             let entries = try DemoStore.create(at: root, recipients: [RecipientParser.parse(device.recommendedRecipient(alongside: []))])
             open(pickedURL: root)
