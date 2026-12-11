@@ -112,7 +112,7 @@ xcodebuild -project Passage.xcodeproj -scheme Passage \
     -configuration Debug \
     -destination "id=${IPHONE_UDID}" \
     -derivedDataPath "$DERIVED" \
-    CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual \
+    CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER="" \
     build -quiet
 
 xcrun simctl install "$IPHONE_UDID" "$APP_BUNDLE"
