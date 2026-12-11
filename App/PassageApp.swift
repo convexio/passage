@@ -231,7 +231,12 @@ struct PassageApp: App {
                 }
                 .background(SceneCaptureObserver(isCaptured: $screenCaptured))
             #elseif os(macOS)
-                .background(WindowSharingObserver(hide: model.hideFromScreenCapture))
+                #if DEBUG
+                    .background(WindowSharingObserver(hide: model.hideFromScreenCapture && UserDefaults.standard.string(forKey: "PassageSnapshot") == nil))
+                    .background(MacSnapshotObserver())
+                #else
+                    .background(WindowSharingObserver(hide: model.hideFromScreenCapture))
+                #endif
             #endif
             .alert(
                 "Error", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })

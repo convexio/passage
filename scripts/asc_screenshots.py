@@ -2,7 +2,10 @@
 # /// script
 # dependencies = ["pyjwt", "cryptography", "requests"]
 # ///
-"""Replaces App Store screenshots with AppStore/Screenshots/<set>/*.png for each matching platform. Safe to rerun."""
+"""Replaces App Store screenshots with AppStore/Screenshots/<set>/*.png for each matching editable platform.
+Usage: asc_screenshots.py [IOS|MAC_OS]
+Safe to rerun.
+"""
 import hashlib, pathlib, sys
 import requests
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -14,9 +17,11 @@ PLATFORM_SETS = {
     "IOS": {"iPhone-6.9": "APP_IPHONE_67", "iPad-13": "APP_IPAD_PRO_3GEN_129"},
     "MAC_OS": {"macOS": "APP_DESKTOP"},
 }
+ONLY_PLATFORM = sys.argv[1].upper() if len(sys.argv) > 1 else None
 
 versions = [v for v in api("GET", f"/v1/apps/{APP}/appStoreVersions")["data"]
-            if v["attributes"]["appStoreState"] == "PREPARE_FOR_SUBMISSION"]
+            if v["attributes"]["appStoreState"] == "PREPARE_FOR_SUBMISSION"
+            and (ONLY_PLATFORM is None or v["attributes"]["platform"] == ONLY_PLATFORM)]
 
 for version in versions:
     platform = version["attributes"]["platform"]

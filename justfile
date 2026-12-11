@@ -33,9 +33,20 @@ update-testkit cctv="~/repos/github.com/C2SP/CCTV":
         "$(git -C {{cctv}} rev-parse HEAD)" > PassageKit/Tests/AgeCryptoTests/testkit/SOURCE.txt
 
 # Build, install and launch in the booted Simulator, then screenshot to .build/shots/<name>.png.
-# Debug launch args: -PassageDemo YES, -PassageRoute entry:<path>|folder:<path>|search:<q>|keys|identity|settings
+# Debug launch args: -PassageDemo YES, -PassageRoute entry:<path>|folder:<path>|search:<q>|keys|identity|settings|audit
 screenshot name *args:
     scripts/sim-screenshot.sh {{name}} {{args}}
+
+# Generate all macOS App Store screenshots (2560x1600) into AppStore/Screenshots/macOS/
+screenshots-mac:
+    scripts/mac-screenshots.sh
+
+# Generate all iPhone 6.9" and iPad 13" App Store screenshots via iOS Simulator
+screenshots-ios:
+    scripts/ios-screenshots.sh
+
+# Generate all App Store screenshots (macOS + iOS/iPadOS)
+screenshots: screenshots-mac screenshots-ios
 
 # App Store Connect API key for uploads (not secret: key ID and issuer; the .p8 stays outside the repo)
 asc_key_path := env("ASC_KEY_PATH", env("HOME") / "Sync/iOS/AuthKey_3A599XK56K.p8")

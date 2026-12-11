@@ -144,6 +144,7 @@ struct StackBrowserView: View {
             case "folder": path.append(Route.folder(arg))
             case "search": query = arg
             case "keys": path.append(Route.keys)
+            case "audit": path.append(Route.audit)
             case "new": debugEditor = .new(folder: arg)
             case "autofill": debugAutoFill = arg
             case "autofillpasskey": debugAutoFill = "passkey:" + arg
