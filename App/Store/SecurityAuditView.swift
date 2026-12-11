@@ -96,6 +96,19 @@ struct SecurityAuditView: View {
         .navigationTitle("Security Audit")
         .inlineNavigationTitle()
         .onChange(of: model.lockRevision) { _, _ in report = nil }
+        #if DEBUG
+            .task {
+                if report == nil,
+                    UserDefaults.standard.bool(forKey: "PassageAutoAudit")
+                        || UserDefaults.standard.string(forKey: "PassageRoute") == "audit"
+                {
+                    if store.snapshot.entries.isEmpty {
+                        await store.refresh()
+                    }
+                    await runAudit()
+                }
+            }
+        #endif
         #if os(iOS)
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .background { report = nil }

@@ -1,0 +1,98 @@
+name: Screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Target platform screenshots to generate (both, macos, or ios)"
+        required: true
+        type: choice
+        default: both
+        options:
+          - both
+          - macos
+          - ios
+      push_branch:
+        description: "Commit generated PNGs to branch ci/screenshots for review"
+        required: false
+        type: boolean
+        default: true
+      upload_to_asc:
+        description: "Upload generated screenshots directly to App Store Connect (editable versions only)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: passage-screenshots
+  cancel-in-progress: false
+
+jobs:
+  screenshots:
+    name: Generate App Store Screenshots
+    runs-on: macos-arm64
+    steps:
+      - name: Checkout repository
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+          submodules: "true"
+
+      - name: Generate macOS screenshots
+        if: inputs.platform == 'both' || inputs.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/mac-screenshots.sh
+
+      - name: Generate iOS & iPadOS screenshots
+        if: inputs.platform == 'both' || inputs.platform == 'ios'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/ios-screenshots.sh
+
+      - name: Push screenshots to ci/screenshots branch
+        if: inputs.push_branch == true || inputs.push_branch == 'true'
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git status --porcelain AppStore/Screenshots/ | grep -q .; then
+            git config user.name "forgejo-actions[bot]"
+            git config user.email "forgejo-actions[bot]@convexio.de"
+            git checkout -B ci/screenshots
+            git add AppStore/Screenshots/
+            git commit -m "chore(screenshots): regenerate App Store screenshots (${{ inputs.platform }})"
+            auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+            git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
+              push --force origin HEAD:refs/heads/ci/screenshots
+          else
+            echo "No screenshot changes to push."
+          fi
+
+      - name: Upload screenshots to App Store Connect
+        if: inputs.upload_to_asc == true || inputs.upload_to_asc == 'true'
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          APPLE_ASC_KEY_B64: ${{ secrets.APPLE_ASC_KEY_B64 }}
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+          chmod 700 "${WORK_DIR}"
+          export ASC_KEY_PATH="${WORK_DIR}/asc.p8"
+          printf '%s' "$APPLE_ASC_KEY_B64" | base64 -d > "$ASC_KEY_PATH"
+          chmod 600 "$ASC_KEY_PATH"
+          export ASC_KEY_ID="$APPLE_ASC_KEY_ID"
+          export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
+
+          case "$PLATFORM" in
+            both)  ./scripts/asc_screenshots.py ;;
+            macos) ./scripts/asc_screenshots.py MAC_OS ;;
+            ios)   ./scripts/asc_screenshots.py IOS ;;
+          esac
