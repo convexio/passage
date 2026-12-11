@@ -45,8 +45,10 @@ struct SecurityAuditView: View {
             } footer: {
                 if checkBreaches {
                     Text("Sends a 5-character hash prefix of each password to Have I Been Pwned. Passwords never leave this device.")
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Checks for reused or weak passwords, missing 2FA, and recipient issues on this device.")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -186,7 +188,9 @@ struct SecurityAuditView: View {
                                             .font(.caption)
                                             .foregroundStyle(.tertiary)
                                     }
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                                 .tint(.primary)
                             }
                         }
@@ -196,7 +200,9 @@ struct SecurityAuditView: View {
                             onSelectEntry(entry)
                         } label: {
                             findingRow(finding: finding, showChevron: true)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .tint(.primary)
                     } else {
                         findingRow(finding: finding, showChevron: false)
