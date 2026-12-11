@@ -177,7 +177,11 @@ struct SplitBrowserView: View {
                     try? await Task.sleep(for: .seconds(1))
                     columns = .all
                 }
-            case "search": query = arg
+            case "search":
+                query = arg
+                if let first = store.snapshot.search(arg).first {
+                    selection = first
+                }
             case "keys":
                 selection = EntryPath("social/mastodon")
                 sheet = .keys

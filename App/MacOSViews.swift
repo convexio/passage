@@ -332,6 +332,7 @@ struct MacSnapshotObserver: NSViewRepresentable {
             }
 
             window.sharingType = .readOnly
+            NSApp.setActivationPolicy(.regular)
             let targetSize = NSSize(width: 1280, height: 800)
             let origin: NSPoint
             if let visible = window.screen?.visibleFrame {
@@ -388,6 +389,40 @@ struct MacSnapshotObserver: NSViewRepresentable {
             ctx.fill(CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
             ctx.draw(mainImage, in: CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
 
+            // macOS sidebar NSVisualEffectView / Liquid Glass containers are skipped by ancestor
+            // cacheDisplay calls; composite any sidebar NSOutlineView directly below its backdrop.
+            let isDark = appearanceName == .darkAqua
+            let sidebarBg = isDark
+                ? CGColor(red: 0.14, green: 0.14, blue: 0.15, alpha: 1)
+                : CGColor(red: 0.955, green: 0.955, blue: 0.965, alpha: 1)
+            for outline in findViews(of: NSOutlineView.self, in: frameView) {
+                let targetView: NSView = outline.enclosingScrollView ?? outline
+                let rectInFrame = targetView.convert(targetView.bounds, to: frameView)
+                guard rectInFrame.minX < 80, rectInFrame.width > 80, rectInFrame.height > 100 else { continue }
+                let y = frameView.isFlipped ? (frameView.bounds.height - rectInFrame.maxY) : rectInFrame.minY
+                let destRect = CGRect(
+                    x: rectInFrame.minX * scaleX,
+                    y: y * scaleY,
+                    width: rectInFrame.width * scaleX,
+                    height: rectInFrame.height * scaleY
+                )
+                if let subImg = renderView(targetView, scaleX: scaleX, scaleY: scaleY) {
+                    let clipTop = min(destRect.maxY, window.contentLayoutRect.maxY * scaleY)
+                    let clipRect = CGRect(
+                        x: destRect.minX,
+                        y: destRect.minY,
+                        width: destRect.width,
+                        height: max(0, clipTop - destRect.minY)
+                    )
+                    ctx.saveGState()
+                    ctx.clip(to: clipRect)
+                    ctx.setFillColor(sidebarBg)
+                    ctx.fill(clipRect)
+                    ctx.draw(subImg, in: destRect)
+                    ctx.restoreGState()
+                }
+            }
+
             if let sheet = window.attachedSheet,
                 let sheetView = sheet.contentView?.superview ?? sheet.contentView
             {
@@ -432,6 +467,16 @@ struct MacSnapshotObserver: NSViewRepresentable {
                 fputs("SNAPSHOT_ERROR=finalize_failed\n", stderr)
             }
             NSApp.terminate(nil)
+        }
+
+        @MainActor
+        private static func findViews<T: NSView>(of type: T.Type, in root: NSView) -> [T] {
+            var results: [T] = []
+            if let match = root as? T { results.append(match) }
+            for child in root.subviews {
+                results.append(contentsOf: findViews(of: type, in: child))
+            }
+            return results
         }
 
         @MainActor
