@@ -129,6 +129,11 @@ capture_sim() {
     xcrun simctl io "$udid" screenshot --type=png "$out_path" >/dev/null
 }
 
+# Warm up first launch on each freshly booted simulator so cold start doesn't catch the PrivacyCover.
+xcrun simctl launch "$IPHONE_UDID" de.convexio.passage -PassageDemo YES >/dev/null
+sleep 6
+xcrun simctl terminate "$IPHONE_UDID" de.convexio.passage 2>/dev/null || true
+
 # iPhone 6.9" set
 capture_sim "$IPHONE_UDID" "${IPHONE_OUT}/1-store.png"
 capture_sim "$IPHONE_UDID" "${IPHONE_OUT}/2-entry.png"    -PassageRoute "entry:social/mastodon"
