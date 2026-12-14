@@ -105,6 +105,8 @@ jobs:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
       CARGO_HOME: /tmp/cargo
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
       RUSTC_WRAPPER: /opt/rust-ci/bin/sccache
       SCCACHE_WEBDAV_ENDPOINT: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage/sccache
@@ -129,7 +131,7 @@ jobs:
           cd cli
           cargo deny check
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo test --locked --workspace
+          cargo-nextest nextest run --locked --workspace
           sccache --show-stats || true
           if [ "$cargo_hit" = "0" ]; then
             tar --zstd -cf /tmp/cargo-home.tar.zst -C "$CARGO_HOME" registry 2>/dev/null \
