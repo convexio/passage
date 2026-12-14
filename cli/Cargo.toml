@@ -55,5 +55,8 @@ walkdir = "2"
 x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
 zeroize = { version = "1.8", features = ["derive"] }
 
+[profile.dev.package."*"]
+opt-level = 1
+
 [profile.dev.package.scrypt]
 opt-level = 2
