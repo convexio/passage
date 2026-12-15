@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
 use std::env;
+use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const DEFAULT_CLIP_TIME_SECS: u64 = 45;
@@ -43,9 +46,93 @@ impl CliError {
     }
 }
 
-/// Runtime configuration derived from `FiloSottile/passage` and `password-store` environment variables.
+/// Named store entry in `$XDG_CONFIG_HOME/passage/stores.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreProfile {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identities_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipients_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipients: Option<String>,
+}
+
+/// Multi-store configuration file (`stores.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoresFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    #[serde(default)]
+    pub stores: BTreeMap<String, StoreProfile>,
+}
+
+impl StoresFile {
+    pub fn load(path: &Path) -> Result<Option<Self>> {
+        if !path.exists() {
+            return Ok(None);
+        }
+        let raw = fs::read_to_string(path)?;
+        let parsed: Self = toml::from_str(&raw)
+            .map_err(|e| CliError::msg(format!("Invalid store config {}: {e}", path.display())))?;
+        Ok(Some(parsed))
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+            let _ = set_mode_700(parent);
+        }
+        let body = toml::to_string_pretty(self)
+            .map_err(|e| CliError::msg(format!("Failed to serialize store config: {e}")))?;
+        fs::write(path, body)?;
+        let _ = set_mode_600(path);
+        Ok(())
+    }
+}
+
+/// Path to `stores.toml`: `PASSAGE_CONFIG_FILE`, `$XDG_CONFIG_HOME/passage/stores.toml`,
+/// or `$HOME/.config/passage/stores.toml`.
+pub fn stores_config_path() -> PathBuf {
+    if let Some(p) = env_path("PASSAGE_CONFIG_FILE") {
+        return p;
+    }
+    if let Some(xdg) = env_path("XDG_CONFIG_HOME") {
+        return xdg.join("passage/stores.toml");
+    }
+    home_dir().join(".config/passage/stores.toml")
+}
+
+/// Expands a leading `~` or `~/` against `home`.
+pub fn expand_tilde(raw: &str, home: &Path) -> PathBuf {
+    if raw == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+        return home.join(rest);
+    }
+    PathBuf::from(raw)
+}
+
+/// Validates a named store identifier for `stores.toml`.
+pub fn validate_store_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err(CliError::msg(format!(
+            "Invalid store name '{name}'. Use letters, digits, '-', '_', or '.'."
+        )));
+    }
+    Ok(())
+}
+
+/// Runtime configuration derived from `FiloSottile/passage`, `password-store` environment variables,
+/// and optional named store profiles in `stores.toml`.
 #[derive(Debug, Clone)]
 pub struct Config {
+    pub store_name: Option<String>,
     pub store_dir: PathBuf,
     pub identities_file: PathBuf,
     pub recipients_file: Option<PathBuf>,
@@ -63,12 +150,112 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Self {
+        Self::resolve(None).unwrap_or_else(|_| Self::from_env_direct())
+    }
+
+    /// Resolves configuration with precedence:
+    /// 1. Explicit `-s/--store <name>` flag (from `stores.toml`)
+    /// 2. `PASSAGE_DIR` environment variable (backward-compatible script override)
+    /// 3. `PASSAGE_STORE` environment variable (from `stores.toml`)
+    /// 4. `default` entry in `stores.toml` (when present)
+    /// 5. Fallback `~/.passage/store`
+    pub fn resolve(store_flag: Option<&str>) -> Result<Self> {
+        let home = home_dir();
+        let env_store_dir = env_path("PASSAGE_DIR");
+        let env_store_name = env_nonempty("PASSAGE_STORE");
+        let cfg_path = stores_config_path();
+
+        let (store_name, profile) = if let Some(name) = store_flag {
+            let file = StoresFile::load(&cfg_path)?.ok_or_else(|| {
+                CliError::msg(format!(
+                    "Store '{name}' not found: {} does not exist. Add one with `passage stores add {name} <path>`.",
+                    cfg_path.display()
+                ))
+            })?;
+            let prof = lookup_store(&file, name, &cfg_path)?;
+            (Some(name.to_string()), Some(prof))
+        } else if env_store_dir.is_some() {
+            (None, None)
+        } else if let Some(name) = env_store_name {
+            let file = StoresFile::load(&cfg_path)?.ok_or_else(|| {
+                CliError::msg(format!(
+                    "PASSAGE_STORE='{name}' not found: {} does not exist.",
+                    cfg_path.display()
+                ))
+            })?;
+            let prof = lookup_store(&file, &name, &cfg_path)?;
+            (Some(name), Some(prof))
+        } else if let Some(file) = StoresFile::load(&cfg_path)? {
+            if let Some(default_name) = file.default.as_deref() {
+                let prof = lookup_store(&file, default_name, &cfg_path)?;
+                (Some(default_name.to_string()), Some(prof))
+            } else {
+                (None, None)
+            }
+        } else {
+            (None, None)
+        };
+
+        let store_dir = if let Some(ref p) = profile {
+            expand_tilde(&p.path, &home)
+        } else {
+            env_store_dir.unwrap_or_else(|| home.join(".passage/store"))
+        };
+
+        let identities_file = env_path("PASSAGE_IDENTITIES_FILE")
+            .or_else(|| {
+                profile
+                    .as_ref()
+                    .and_then(|p| p.identities_file.as_deref())
+                    .map(|s| expand_tilde(s, &home))
+            })
+            .unwrap_or_else(|| home.join(".passage/identities"));
+
+        let recipients_file = env_path("PASSAGE_RECIPIENTS_FILE").or_else(|| {
+            profile
+                .as_ref()
+                .and_then(|p| p.recipients_file.as_deref())
+                .map(|s| expand_tilde(s, &home))
+        });
+
+        let recipients_env = env_nonempty("PASSAGE_RECIPIENTS")
+            .or_else(|| profile.as_ref().and_then(|p| p.recipients.clone()));
+
+        Ok(Self::build(
+            &home,
+            store_name,
+            store_dir,
+            identities_file,
+            recipients_file,
+            recipients_env,
+        ))
+    }
+
+    fn from_env_direct() -> Self {
         let home = home_dir();
         let store_dir = env_path("PASSAGE_DIR").unwrap_or_else(|| home.join(".passage/store"));
         let identities_file =
             env_path("PASSAGE_IDENTITIES_FILE").unwrap_or_else(|| home.join(".passage/identities"));
         let recipients_file = env_path("PASSAGE_RECIPIENTS_FILE");
         let recipients_env = env_nonempty("PASSAGE_RECIPIENTS");
+        Self::build(
+            &home,
+            None,
+            store_dir,
+            identities_file,
+            recipients_file,
+            recipients_env,
+        )
+    }
+
+    fn build(
+        home: &Path,
+        store_name: Option<String>,
+        store_dir: PathBuf,
+        identities_file: PathBuf,
+        recipients_file: Option<PathBuf>,
+        recipients_env: Option<String>,
+    ) -> Self {
         let extensions_dir =
             env_path("PASSAGE_EXTENSIONS_DIR").unwrap_or_else(|| home.join(".passage/extensions"));
         let enable_extensions = env::var("PASSWORD_STORE_ENABLE_EXTENSIONS")
@@ -96,6 +283,7 @@ impl Config {
             .unwrap_or(0o077);
 
         Self {
+            store_name,
             store_dir,
             identities_file,
             recipients_file,
@@ -127,7 +315,22 @@ impl Config {
     }
 }
 
-fn home_dir() -> PathBuf {
+fn lookup_store(file: &StoresFile, name: &str, cfg_path: &Path) -> Result<StoreProfile> {
+    if let Some(prof) = file.stores.get(name) {
+        return Ok(prof.clone());
+    }
+    let available = if file.stores.is_empty() {
+        "(none configured)".to_string()
+    } else {
+        file.stores.keys().cloned().collect::<Vec<_>>().join(", ")
+    };
+    Err(CliError::msg(format!(
+        "Store '{name}' not found in {}. Configured stores: {available}",
+        cfg_path.display()
+    )))
+}
+
+pub(crate) fn home_dir() -> PathBuf {
     if let Some(h) = env_path("HOME") {
         return h;
     }

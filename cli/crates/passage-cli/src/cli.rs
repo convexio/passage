@@ -11,6 +11,10 @@ use crate::audit::Severity;
     disable_help_subcommand = false
 )]
 pub struct Cli {
+    /// Select a named password store from stores.toml
+    #[arg(short = 's', long = "store", global = true, value_name = "NAME")]
+    pub store: Option<String>,
+
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -116,6 +120,13 @@ pub enum Commands {
     Recipients {
         #[command(subcommand)]
         action: Option<RecipientsCommand>,
+    },
+
+    /// Manage named password stores in stores.toml
+    #[command(visible_alias = "store")]
+    Stores {
+        #[command(subcommand)]
+        action: Option<StoresCommand>,
     },
 
     /// Audit password store hygiene (reused/weak passwords, recipients, and opt-in breach checks)
@@ -303,6 +314,40 @@ pub enum RecipientsCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+pub enum StoresCommand {
+    /// List configured named stores
+    #[command(visible_alias = "list")]
+    Ls,
+    /// Add or update a named store in stores.toml
+    Add {
+        /// Store name (e.g. personal, convexio)
+        name: String,
+        /// Directory path of the password store (supports ~/...)
+        path: String,
+        /// Optional identities file override for this store
+        #[arg(long = "identities")]
+        identities_file: Option<String>,
+        /// Optional recipients file override for this store
+        #[arg(long = "recipients-file")]
+        recipients_file: Option<String>,
+        /// Mark this store as the default
+        #[arg(long = "default")]
+        default: bool,
+    },
+    /// Remove a named store from stores.toml (leaves files on disk untouched)
+    #[command(visible_aliases = ["delete", "remove"])]
+    Rm {
+        /// Store name to remove
+        name: String,
+    },
+    /// Set the default store in stores.toml
+    Default {
+        /// Store name to set as default
+        name: String,
+    },
+}
+
 #[derive(Debug, Args)]
 pub struct AskArgs {
     /// Optional search query hint sent in QR payload
@@ -457,6 +502,8 @@ const KNOWN_SUBCOMMANDS: &[&str] = &[
     "git",
     "otp",
     "recipients",
+    "stores",
+    "store",
     "audit",
     "init",
     "ask",
@@ -476,33 +523,63 @@ pub fn is_known_subcommand(arg: &str) -> bool {
     KNOWN_SUBCOMMANDS.contains(&arg)
 }
 
+/// Extracts a leading global `-s <name>`, `--store <name>`, or `--store=<name>` option
+/// before the subcommand, returning `(store_name, consumed_arg_count_starting_at_index_1)`.
+pub fn extract_leading_store_flag(raw: &[String]) -> (Option<String>, usize) {
+    if raw.len() < 2 {
+        return (None, 0);
+    }
+    let first = raw[1].as_str();
+    if first == "-s" || first == "--store" {
+        if raw.len() >= 3 {
+            return (Some(raw[2].clone()), 2);
+        }
+        return (None, 0);
+    }
+    if let Some(val) = first.strip_prefix("--store=") {
+        return (Some(val.to_string()), 1);
+    }
+    if let Some(val) = first.strip_prefix("-s") {
+        if !val.is_empty() {
+            return (Some(val.to_string()), 1);
+        }
+    }
+    (None, 0)
+}
+
 /// Normalizes `show` / `ls` / `list` short optional-value flags (`-c2` -> `-c=2`, `-q2` -> `-q=2`)
-/// and prepends `show` when no subcommand is given, preserving full `password-store.sh` compatibility.
+/// and prepends `show` when no subcommand is given, preserving full `password-store.sh` compatibility
+/// while allowing leading `-s`/`--store` global flags.
 pub fn preprocess_args(raw: Vec<String>) -> Vec<String> {
     if raw.is_empty() {
         return raw;
     }
+    let (_, leading_store_args) = extract_leading_store_flag(&raw);
+    let cmd_idx = 1 + leading_store_args;
+
     let mut args = Vec::with_capacity(raw.len() + 1);
     args.push(raw[0].clone());
+    args.extend(raw[1..cmd_idx].iter().cloned());
 
     let is_show_cmd;
-    if raw.len() == 1 {
+    if raw.len() <= cmd_idx {
         args.push("show".to_string());
         is_show_cmd = true;
-    } else if is_known_subcommand(&raw[1]) {
-        is_show_cmd = matches!(raw[1].as_str(), "show" | "ls" | "list");
-        args.extend(raw.into_iter().skip(1));
+    } else if is_known_subcommand(&raw[cmd_idx]) {
+        is_show_cmd = matches!(raw[cmd_idx].as_str(), "show" | "ls" | "list");
+        args.extend(raw.into_iter().skip(cmd_idx));
     } else {
         args.push("show".to_string());
         is_show_cmd = true;
-        args.extend(raw.into_iter().skip(1));
+        args.extend(raw.into_iter().skip(cmd_idx));
     }
 
     if is_show_cmd {
+        let show_args_start = cmd_idx + 1;
         let mut normalized = Vec::with_capacity(args.len());
         let mut after_ddash = false;
         for (idx, a) in args.into_iter().enumerate() {
-            if idx < 2 || after_ddash {
+            if idx < show_args_start || after_ddash {
                 normalized.push(a);
                 continue;
             }

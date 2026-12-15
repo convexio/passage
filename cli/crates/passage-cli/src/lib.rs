@@ -17,9 +17,9 @@ use std::process::Command;
 
 use clap::{CommandFactory, Parser};
 
-use crate::cli::{is_known_subcommand, preprocess_args, Cli, Commands};
+use crate::cli::{extract_leading_store_flag, is_known_subcommand, preprocess_args, Cli, Commands};
 use crate::clipboard::run_clear_clip;
-use crate::commands::{remote, store};
+use crate::commands::{remote, store, stores};
 use crate::config::{check_sneaky_path, CliError, Config, Result};
 
 /// Main CLI entry point. Returns an exit code (0 on success, 2 on device cancel, 1 on error).
@@ -35,23 +35,53 @@ pub fn run() -> i32 {
 }
 
 pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
-    let config = Config::from_env();
+    let (leading_store, leading_consumed) = extract_leading_store_flag(&raw_args);
+    let cmd_idx = 1 + leading_consumed;
 
-    // Check for password-store extensions when first arg is not a known subcommand or flag.
-    if raw_args.len() >= 2 && !is_known_subcommand(&raw_args[1]) && !raw_args[1].starts_with('-') {
-        if let Some(status) = try_run_extension(&config, &raw_args[1], &raw_args[2..])? {
+    // Check for password-store extensions when enabled and first non-store arg is not a known subcommand or flag.
+    if std::env::var("PASSWORD_STORE_ENABLE_EXTENSIONS").as_deref() == Ok("true")
+        && raw_args.len() > cmd_idx
+        && !is_known_subcommand(&raw_args[cmd_idx])
+        && !raw_args[cmd_idx].starts_with('-')
+    {
+        let ext_config = Config::resolve(leading_store.as_deref())?;
+        if let Some(status) =
+            try_run_extension(&ext_config, &raw_args[cmd_idx], &raw_args[(cmd_idx + 1)..])?
+        {
             if status == 0 {
                 return Ok(());
             }
             return Err(CliError::msg(format!(
                 "Extension '{}' exited with status {status}.",
-                raw_args[1]
+                raw_args[cmd_idx]
             )));
         }
     }
 
     let normalized = preprocess_args(raw_args);
     let cli = Cli::parse_from(normalized);
+
+    match cli.command {
+        Commands::Stores { action } => return stores::cmd_stores(action),
+        Commands::Completions { shell } => {
+            let mut cmd = Cli::command();
+            clap_complete::generate(shell, &mut cmd, "passage", &mut io::stdout());
+            return Ok(());
+        }
+        Commands::Version => {
+            println!("passage {} (age 1.3 + PQ-E2EE)", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Commands::Mangen { dir } => return generate_manpages(&dir),
+        Commands::ClearClip {
+            seconds,
+            hash,
+            selection,
+        } => return run_clear_clip(seconds, &hash, &selection),
+        _ => {}
+    }
+
+    let config = Config::resolve(cli.store.as_deref())?;
 
     match cli.command {
         Commands::Show(args) => store::cmd_show(&config, args),
@@ -94,21 +124,11 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
         } => store::cmd_init(&config, classic, no_git, recovery),
         Commands::Ask(args) => remote::cmd_ask(&config, args),
         Commands::Pair(args) => remote::cmd_pair(&config, args),
-        Commands::Completions { shell } => {
-            let mut cmd = Cli::command();
-            clap_complete::generate(shell, &mut cmd, "passage", &mut io::stdout());
-            Ok(())
-        }
-        Commands::Version => {
-            println!("passage {} (age 1.3 + PQ-E2EE)", env!("CARGO_PKG_VERSION"));
-            Ok(())
-        }
-        Commands::Mangen { dir } => generate_manpages(&dir),
-        Commands::ClearClip {
-            seconds,
-            hash,
-            selection,
-        } => run_clear_clip(seconds, &hash, &selection),
+        Commands::Stores { .. }
+        | Commands::Completions { .. }
+        | Commands::Version
+        | Commands::Mangen { .. }
+        | Commands::ClearClip { .. } => unreachable!(),
     }
 }
 

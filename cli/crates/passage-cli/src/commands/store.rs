@@ -1507,38 +1507,66 @@ pub fn classify_recipient(r: &str) -> &'static str {
 }
 
 pub fn cmd_init(config: &Config, classic: bool, no_git: bool, recovery: bool) -> Result<()> {
-    if config.identities_file.exists() {
+    let rf = config.store_dir.join(".age-recipients");
+    if config.identities_file.exists() && rf.exists() {
         return Err(CliError::msg(format!(
-            "Error: identity file {} already exists. Refusing to overwrite.",
-            config.identities_file.display()
+            "Error: identity file {} and store {} already exist. Refusing to overwrite.",
+            config.identities_file.display(),
+            config.store_dir.display()
         )));
     }
 
     let today = today_iso();
     let host = local_hostname();
 
-    let (secret_line, public_line, mode_label) = if classic {
-        let id = X25519Identity::generate();
-        (id.encoded(), id.recipient().encoded(), "classic X25519")
+    let (public_line, mode_label) = if config.identities_file.exists() {
+        let derived = crate::crypto::recipients_from_identities_file(&config.identities_file)?;
+        let matching = derived.iter().find(|r| {
+            let is_pq = r.labels().contains("postquantum");
+            if classic {
+                !is_pq
+            } else {
+                is_pq
+            }
+        });
+        let recipient = matching.ok_or_else(|| {
+            CliError::msg(format!(
+                "Error: existing identity file {} has no {} identity. Use {} or configure a separate identities file.",
+                config.identities_file.display(),
+                if classic { "classic X25519" } else { "post-quantum" },
+                if classic { "without --classic" } else { "--classic" }
+            ))
+        })?;
+        let label = if classic {
+            "classic X25519 (reusing existing identity)"
+        } else {
+            "post-quantum mlkem768x25519 (reusing existing identity)"
+        };
+        (recipient.encoded(), label)
     } else {
-        let id = HybridIdentity::generate();
-        (
-            id.encoded(),
-            id.recipient().encoded(),
-            "post-quantum mlkem768x25519",
-        )
+        let (secret_line, public_line, mode_label) = if classic {
+            let id = X25519Identity::generate();
+            (id.encoded(), id.recipient().encoded(), "classic X25519")
+        } else {
+            let id = HybridIdentity::generate();
+            (
+                id.encoded(),
+                id.recipient().encoded(),
+                "post-quantum mlkem768x25519",
+            )
+        };
+
+        if let Some(parent) = config.identities_file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut id_content =
+            format!("# created: {today}\n# public key: {public_line}\n{secret_line}\n");
+        atomic_write(&config.identities_file, id_content.as_bytes())?;
+        id_content.zeroize();
+        (public_line, mode_label)
     };
 
-    if let Some(parent) = config.identities_file.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut id_content =
-        format!("# created: {today}\n# public key: {public_line}\n{secret_line}\n");
-    atomic_write(&config.identities_file, id_content.as_bytes())?;
-    id_content.zeroize();
-
     fs::create_dir_all(&config.store_dir)?;
-    let rf = config.store_dir.join(".age-recipients");
     let mut rf_content = if rf.is_file() {
         fs::read_to_string(&rf)?
     } else {
