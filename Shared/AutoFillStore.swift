@@ -3,7 +3,7 @@ import Foundation
 import PassStore
 
 /// Identifies an entry within a specific store.
-struct StoreEntryRef: Hashable, Codable, Sendable, Identifiable {
+struct StoreEntryRef: Hashable, Sendable, Identifiable {
     let storeID: UUID
     let entry: EntryPath
 
