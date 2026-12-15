@@ -188,16 +188,16 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
-          if ! command -v cargo >/dev/null 2>&1; then
+          if ! command -v rustup >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
 
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
           (
             cd cli
-            cargo build --locked --release --target aarch64-apple-darwin -p passage-cli
-            cargo build --locked --release --target x86_64-apple-darwin -p passage-cli
+            RUSTUP_TOOLCHAIN=stable cargo build --locked --release --target aarch64-apple-darwin -p passage-cli
+            RUSTUP_TOOLCHAIN=stable cargo build --locked --release --target x86_64-apple-darwin -p passage-cli
           )
 
           mkdir -p dist
