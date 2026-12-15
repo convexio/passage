@@ -1,5 +1,5 @@
 //! Transport-agnostic PQ-E2EE wire protocol for Passage remote transfer (`ask` and `pair`),
-//! implementing Section 8 of `PLAN.md` with exact Apple CryptoKit interoperability.
+//! implementing the X-Wing HPKE Mode PSK wire format with exact Apple CryptoKit interoperability.
 
 pub mod error;
 pub mod qr;
