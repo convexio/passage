@@ -43,9 +43,9 @@ if [ -z "$rel_id" ]; then
   case "$tag" in
     *-*) prerelease="true" ;;
   esac
-  body="$(python3 -c 'import json,sys; print(json.dumps({
-    "tag_name": sys.argv[1],
-    "name": f"Passage CLI {sys.argv[1].removeprefix(\"cli-v\")}",
+  body="$(python3 -c 'import json,sys; t=sys.argv[1]; print(json.dumps({
+    "tag_name": t,
+    "name": "Passage CLI " + t.removeprefix("cli-v"),
     "draft": False,
     "prerelease": sys.argv[2] == "true",
     "generate_release_notes": True,
