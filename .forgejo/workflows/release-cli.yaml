@@ -1,0 +1,323 @@
+name: Release Passage CLI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - cli/Cargo.toml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. cli-v0.3.0; defaults to cli-v<cli/Cargo.toml version>)"
+        required: false
+
+concurrency:
+  group: passage-cli-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CI_CACHE_URL: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage
+  ZIG_VERSION: "0.17.0"
+  ZIG_WHEEL: https://files.pythonhosted.org/packages/fe/6f/e1c380fe61db36cb464d5d4d18c557338812500986885373e2550d4ebf6b/ziglang-0.17.0-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
+  ZIG_WHEEL_SHA256: 97079827064a7492cce5541ceb438ae8003ce1e54e399676da2d62fb7a5dc08b
+  ZIGBUILD_VERSION: "0.24.0"
+  CARGO_XWIN_VERSION: "0.23.1"
+
+jobs:
+  ensure-release:
+    name: Ensure Forgejo Release
+    runs-on: ci-kata
+    container:
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/release-tools:main-1592@sha256:3738c5e807ff284df549b7be34153aff6e03a1fe1c1a4589de2697a77a27f25a
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      should_release: ${{ steps.resolve.outputs.should_release }}
+    steps:
+      - name: Checkout repository
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+
+      - name: Resolve tag and ensure Forgejo Release
+        id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if [ -n "${INPUT_TAG:-}" ]; then
+            tag="$INPUT_TAG"
+          else
+            ver="$(awk '
+              /^\[workspace\.package\]/ { in_wp=1; next }
+              /^\[/ { in_wp=0 }
+              in_wp && /^version[[:space:]]*=/ {
+                gsub(/^[^"]*"|".*$/, "", $0)
+                print $0
+                exit
+              }
+            ' cli/Cargo.toml)"
+            tag="cli-v${ver}"
+          fi
+          case "$tag" in
+            cli-v*) ;;
+            *) echo "Invalid CLI release tag '$tag' (expected cli-v*)" >&2; exit 1 ;;
+          esac
+          version="${tag#cli-v}"
+
+          # On automatic push to main, skip if a Forgejo Release for this version already exists.
+          if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then
+            api_base="${GITHUB_SERVER_URL%/}/api/v1/repos/${GITHUB_REPOSITORY}"
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token ${REPO_TOKEN}" "${api_base}/releases/tags/${tag}" || true)"
+            if [ "$code" = "200" ]; then
+              echo "Forgejo release ${tag} already exists; skipping automatic rebuild."
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          # Ensure annotated git tag exists on Forgejo before creating the release.
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 -w0)"
+          if ! git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
+            ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            GIT_COMMITTER_NAME="convexio-bot" \
+            GIT_COMMITTER_EMAIL="bot@convexio.de" \
+              git tag -a "$tag" -m "Passage CLI ${tag}" HEAD
+            git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
+              push origin "refs/tags/${tag}"
+          fi
+
+          bash scripts/forgejo-release-upload.sh ensure "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux (x86_64 & aarch64 musl)
+    needs: [ensure-release]
+    if: needs.ensure-release.outputs.should_release == 'true'
+    runs-on: ci-kata-large
+    container:
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:main-1593@sha256:434a15616bebcff1073722b2c4b74d7b3b4c5469c71778e00c23f8e8370ec14a
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+      CARGO_HOME: /tmp/cargo
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      RUSTC_WRAPPER: /opt/rust-ci/bin/sccache
+      SCCACHE_WEBDAV_ENDPOINT: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage/sccache
+      SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
+    steps:
+      - name: Checkout repository
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+
+      - name: Build and upload Linux musl archives
+        env:
+          TAG: ${{ needs.ensure-release.outputs.tag }}
+          VERSION: ${{ needs.ensure-release.outputs.version }}
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$CARGO_HOME" /tmp/zig /tmp/zigbuild dist
+          lock_key="$(sha256sum cli/Cargo.lock | cut -c1-16)"
+          curl -fsS --max-time 15 "${CI_CACHE_URL}/cargo-home/${lock_key}.tar.zst" | tar --zstd -xf - -C "$CARGO_HOME" 2>/dev/null || true
+
+          sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends musl-tools xz-utils python3 >/dev/null
+
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          curl -fsSL -o /tmp/zig.whl "$ZIG_WHEEL"
+          echo "$ZIG_WHEEL_SHA256  /tmp/zig.whl" | sha256sum -c -
+          python3 -m zipfile -e /tmp/zig.whl /tmp/zig
+          chmod 0755 /tmp/zig/ziglang/zig
+          RUSTC_WRAPPER="" cargo install --locked --version "$ZIGBUILD_VERSION" --root /tmp/zigbuild cargo-zigbuild
+          export PATH="/tmp/zig/ziglang:/tmp/zigbuild/bin:$PATH"
+
+          (
+            cd cli
+            CC_x86_64_unknown_linux_musl=musl-gcc \
+              cargo build --locked --release --target x86_64-unknown-linux-musl -p passage-cli
+            RUSTC_WRAPPER="" \
+              cargo zigbuild --locked --release --target aarch64-unknown-linux-musl -p passage-cli
+          )
+
+          NATIVE_BIN="cli/target/x86_64-unknown-linux-musl/release/passage"
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            stage="passage-${VERSION}-${target}"
+            rm -rf "$stage"
+            mkdir -p "$stage/completions" "$stage/man"
+            cp "cli/target/${target}/release/passage" "$stage/passage"
+            cp LICENSE README.md "$stage/"
+            "$NATIVE_BIN" completions bash > "$stage/completions/passage.bash"
+            "$NATIVE_BIN" completions zsh > "$stage/completions/_passage"
+            "$NATIVE_BIN" completions fish > "$stage/completions/passage.fish"
+            "$NATIVE_BIN" mangen "$stage/man"
+            tar -cJf "dist/${stage}.tar.xz" "$stage"
+          done
+
+          ls -lh dist/
+          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/passage-*.tar.xz
+
+  build-macos:
+    name: Build macOS (arm64 & x86_64)
+    needs: [ensure-release]
+    if: needs.ensure-release.outputs.should_release == 'true'
+    runs-on: macos-arm64
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - name: Checkout repository
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+
+      - name: Build and upload macOS archives
+        env:
+          TAG: ${{ needs.ensure-release.outputs.tag }}
+          VERSION: ${{ needs.ensure-release.outputs.version }}
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          (
+            cd cli
+            cargo build --locked --release --target aarch64-apple-darwin -p passage-cli
+            cargo build --locked --release --target x86_64-apple-darwin -p passage-cli
+          )
+
+          mkdir -p dist
+          NATIVE_BIN="cli/target/aarch64-apple-darwin/release/passage"
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            stage="passage-${VERSION}-${target}"
+            rm -rf "$stage"
+            mkdir -p "$stage/completions" "$stage/man"
+            cp "cli/target/${target}/release/passage" "$stage/passage"
+            cp LICENSE README.md "$stage/"
+            "$NATIVE_BIN" completions bash > "$stage/completions/passage.bash"
+            "$NATIVE_BIN" completions zsh > "$stage/completions/_passage"
+            "$NATIVE_BIN" completions fish > "$stage/completions/passage.fish"
+            "$NATIVE_BIN" mangen "$stage/man"
+            tar -cJf "dist/${stage}.tar.xz" "$stage"
+          done
+
+          ls -lh dist/
+          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/passage-*.tar.xz
+
+  build-windows:
+    name: Build Windows (x86_64 & aarch64 MSVC)
+    needs: [ensure-release]
+    if: needs.ensure-release.outputs.should_release == 'true'
+    runs-on: ci-kata-large
+    container:
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:main-1593@sha256:434a15616bebcff1073722b2c4b74d7b3b4c5469c71778e00c23f8e8370ec14a
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+      CARGO_HOME: /tmp/cargo
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      RUSTC_WRAPPER: /opt/rust-ci/bin/sccache
+      SCCACHE_WEBDAV_ENDPOINT: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage/sccache
+      SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
+      XWIN_CACHE_DIR: /tmp/xwin
+      XWIN_ACCEPT_LICENSE: "1"
+    steps:
+      - name: Checkout repository
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+
+      - name: Cross-compile and upload Windows archives
+        env:
+          TAG: ${{ needs.ensure-release.outputs.tag }}
+          VERSION: ${{ needs.ensure-release.outputs.version }}
+          REPO_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$CARGO_HOME" /tmp/xwin-bin dist
+          lock_key="$(sha256sum cli/Cargo.lock | cut -c1-16)"
+          curl -fsS --max-time 15 "${CI_CACHE_URL}/cargo-home/${lock_key}.tar.zst" | tar --zstd -xf - -C "$CARGO_HOME" 2>/dev/null || true
+
+          sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 >/dev/null
+
+          rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+          RUSTC_WRAPPER="" cargo install --locked --version "$CARGO_XWIN_VERSION" --root /tmp/xwin-bin cargo-xwin
+          export PATH="/tmp/xwin-bin/bin:$PATH"
+
+          (
+            cd cli
+            cargo-xwin build --locked --release --target x86_64-pc-windows-msvc -p passage-cli
+            cargo-xwin build --locked --release --target aarch64-pc-windows-msvc -p passage-cli
+          )
+
+          for target in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            stage="passage-${VERSION}-${target}"
+            rm -rf "$stage"
+            mkdir -p "$stage"
+            cp "cli/target/${target}/release/passage.exe" "$stage/passage.exe"
+            cp LICENSE README.md "$stage/"
+            python3 - "$stage" "dist/${stage}.zip" <<'PY'
+          import os, sys, zipfile
+          stage, out_zip = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+              for root, _, files in os.walk(stage):
+                  for fn in sorted(files):
+                      full = os.path.join(root, fn)
+                      zf.write(full, os.path.relpath(full, os.path.dirname(stage)))
+          PY
+          done
+
+          ls -lh dist/
+          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/passage-*.zip
+
+  publish:
+    name: Publish SHA256SUMS, GitHub Release & Homebrew Tap
+    needs: [ensure-release, build-linux, build-macos, build-windows]
+    if: needs.ensure-release.outputs.should_release == 'true'
+    runs-on: ci-kata
+    container:
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/release-tools:main-1592@sha256:3738c5e807ff284df549b7be34153aff6e03a1fe1c1a4589de2697a77a27f25a
+    steps:
+      - name: Checkout repository
+        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        with:
+          token: ${{ github.token }}
+
+      - name: Generate SHA256SUMS, mirror to GitHub Release, and update Homebrew tap
+        env:
+          TAG: ${{ needs.ensure-release.outputs.tag }}
+          VERSION: ${{ needs.ensure-release.outputs.version }}
+          REPO_TOKEN: ${{ github.token }}
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GITHUB_RELEASE_TOKEN }}
+          HOMEBREW_TAP_SSH_KEY_B64: ${{ secrets.HOMEBREW_TAP_SSH_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          bash scripts/forgejo-release-upload.sh download-all "$TAG" dist
+          rm -f dist/SHA256SUMS
+          (cd dist && sha256sum passage-* > SHA256SUMS)
+          cat dist/SHA256SUMS
+          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/SHA256SUMS
+
+          if [ -n "${GITHUB_RELEASE_TOKEN:-}" ]; then
+            bash scripts/github-release-upload.sh "$TAG" dist/*
+            bash scripts/update-homebrew-tap.sh "$VERSION" dist/SHA256SUMS
+          else
+            echo "GITHUB_RELEASE_TOKEN not configured; Forgejo Release is published, skipping GitHub Release & Homebrew tap update."
+          fi
