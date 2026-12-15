@@ -1,6 +1,17 @@
 name: TestFlight
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - App/**
+      - Shared/**
+      - AutoFill/**
+      - Controls/**
+      - PassageKit/**
+      - Config/**
+      - Passage.xcodeproj/**
   workflow_dispatch:
     inputs:
       platform:

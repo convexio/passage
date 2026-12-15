@@ -34,6 +34,27 @@ jobs:
           auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
           git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
             fetch --tags origin '+refs/heads/main:refs/heads/main'
+
+          # Auto-tag cli-v<version> when cli/Cargo.toml bumps [workspace.package].version on main.
+          cli_version="$(git show refs/heads/main:cli/Cargo.toml 2>/dev/null | awk '
+            /^\[workspace\.package\]/ { in_wp=1; next }
+            /^\[/ { in_wp=0 }
+            in_wp && /^version[[:space:]]*=/ {
+              gsub(/^[^"]*"|".*$/, "", $0)
+              print $0
+              exit
+            }
+          ' || true)"
+          if [ -n "$cli_version" ] && ! git rev-parse -q --verify "refs/tags/cli-v${cli_version}" >/dev/null 2>&1; then
+            cli_tag="cli-v${cli_version}"
+            echo "Auto-tagging ${cli_tag} at $(git rev-parse --short refs/heads/main)"
+            GIT_COMMITTER_NAME="convexio-bot" \
+            GIT_COMMITTER_EMAIL="bot@convexio.de" \
+              git tag -a "$cli_tag" -m "Passage CLI ${cli_tag}" refs/heads/main
+            git -c "http.${GITHUB_SERVER_URL}/.extraheader=Authorization: Basic ${auth}" \
+              push origin "refs/tags/${cli_tag}"
+          fi
+
           key_dir="$(mktemp -d)"
           trap 'rm -rf "$key_dir"' EXIT
           printf '%s' "$MIRROR_SSH_KEY_B64" | base64 -d > "$key_dir/deploy_key"
