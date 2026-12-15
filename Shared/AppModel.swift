@@ -165,13 +165,23 @@ final class AppModel {
 
     /// Decrypts every entry once (one authentication) to learn URLs and usernames for AutoFill.
     func prepareAutoFill(store: StoreModel) async throws -> Int {
-        guard let local = store.store else { return 0 }
+        try await prepareAutoFill(stores: [store])
+    }
+
+    /// Decrypts every entry across all open stores in one biometric session to learn URLs,
+    /// usernames, OTPs, and passkeys for AutoFill.
+    func prepareAutoFill(stores: [StoreModel]) async throws -> Int {
+        let openStores = stores.filter { $0.store != nil }
+        guard !openStores.isEmpty else { return 0 }
         let identities = try await identityStore.unlockAll(sessions: sessions, reason: String(localized: "Unlock your keys to prepare AutoFill"))
         var learned = 0
-        for entry in store.snapshot.entries {
-            guard let data = try? await local.read(entry), let plaintext = try? Age.decrypt(data, identities: identities) else { continue }
-            await AutoFillStore.learn(entry, from: Entry(String(decoding: plaintext, as: UTF8.self)))
-            learned += 1
+        for store in openStores {
+            guard let local = store.store else { continue }
+            for entry in store.snapshot.entries {
+                guard let data = try? await local.read(entry), let plaintext = try? Age.decrypt(data, identities: identities) else { continue }
+                await store.learnAutoFill(entry, from: Entry(String(decoding: plaintext, as: UTF8.self)))
+                learned += 1
+            }
         }
         return learned
     }

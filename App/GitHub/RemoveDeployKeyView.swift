@@ -4,9 +4,10 @@ import SwiftUI
 /// Closing a store connected through "Connect GitHub": sign in once more (device flow) to
 /// delete its deploy key, so the closed store's key can't reach the repository anymore.
 struct RemoveDeployKeyView: View {
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    let storeID: UUID
     let link: GitStoreConfig.GitHubLink
 
     private enum Phase: Equatable {
@@ -91,7 +92,7 @@ struct RemoveDeployKeyView: View {
     }
 
     private func closeStore() {
-        store.close()
+        stores.close(storeID)
         if phase != .done && phase != .working { dismiss() }
     }
 }

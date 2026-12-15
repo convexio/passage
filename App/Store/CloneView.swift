@@ -2,11 +2,12 @@ import GitSync
 import SwiftUI
 
 struct CloneView: View {
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var remote = ""
     @State private var branch = ""
+    @State private var displayName = ""
     @State private var username = ""
     @State private var password = ""
     @State private var error: String?
@@ -33,6 +34,7 @@ struct CloneView: View {
                     TextField("git@github.com:you/password-store.git", text: $remote)
                         .urlKeyboard()
                     TextField("Branch (optional)", text: $branch)
+                    TextField("Display Name (optional)", text: $displayName)
                     Button("Scan QR Code", systemImage: "qrcode.viewfinder") { scanning = true }
                 }
 
@@ -51,7 +53,7 @@ struct CloneView: View {
                     }
                 }
 
-                if let progress = store.cloneProgress {
+                if let progress = stores.cloneProgress {
                     Section {
                         ProgressView(value: progress.fraction) {
                             Text("Cloning…")
@@ -99,7 +101,7 @@ struct CloneView: View {
                 presenting: hostToTrust
             ) { key in
                 Button("Trust and Connect") {
-                    store.trust(key)
+                    stores.trust(key)
                     Task { await clone() }
                 }
                 Button("Cancel", role: .cancel) {}
@@ -107,7 +109,7 @@ struct CloneView: View {
                 Text("This is the first connection to \(key.host). Check that its \(key.algorithm) key fingerprint matches what the server's operator publishes:\n\n\(key.fingerprint)")
             }
             .task(id: isSSH) {
-                if isSSH { publicKey = try? store.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment) }
+                if isSSH { publicKey = try? stores.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment) }
             }
         }
     }
@@ -145,9 +147,11 @@ struct CloneView: View {
         defer { cloning = false }
         do {
             let trimmedBranch = branch.trimmingCharacters(in: .whitespaces)
-            try await store.clone(
+            let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            try await stores.clone(
                 remote: trimmedRemote, branch: trimmedBranch.isEmpty ? nil : trimmedBranch,
-                username: username.trimmingCharacters(in: .whitespaces), password: password)
+                username: username.trimmingCharacters(in: .whitespaces), password: password,
+                customName: trimmedName.isEmpty ? nil : trimmedName)
             dismiss()
         } catch let gitError as GitError {
             if case .unknownHostKey(let key) = gitError.kind {

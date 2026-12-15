@@ -42,7 +42,7 @@ struct PassageApp: App {
     }
 
     @State private var model = PassageEnvironment.model
-    @State private var store = PassageEnvironment.store
+    @State private var stores = PassageEnvironment.stores
     @State private var remoteTransfer = RemoteTransferCoordinator()
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
@@ -62,11 +62,11 @@ struct PassageApp: App {
                     }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
 
-                    Button("Sync Now") {
-                        Task { await store.sync() }
+                    Button(stores.stores.count > 1 ? "Sync All Stores" : "Sync Now") {
+                        Task { await stores.syncAll() }
                     }
                     .keyboardShortcut("r")
-                    .disabled(store.gitConfig == nil || store.isSyncing)
+                    .disabled(!stores.hasGitStores || stores.isAnySyncing)
 
                     Button("Lock Keys") {
                         model.lock()
@@ -81,8 +81,8 @@ struct PassageApp: App {
             // with current data. Fetch, merge and push need no keys; nothing is decrypted.
             .backgroundTask(.appRefresh(Self.refreshTask)) {
                 await Self.scheduleRefresh()
-                await MainActor.run { PassageEnvironment.store.restore() }
-                await PassageEnvironment.store.sync(.automatic)
+                await MainActor.run { PassageEnvironment.stores.restore() }
+                await PassageEnvironment.stores.syncAll(.automatic)
             }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
@@ -92,9 +92,9 @@ struct PassageApp: App {
                     YubiKeyService.shared.forgetPIN()
                 case .active:
                     // A Control Center button may have left a route for us.
-                    if let route = PendingRoute.take() { model.pendingRoute = route }
+                    if let route = PendingRoute.take(fallbackStoreID: stores.activeStore?.id) { model.pendingRoute = route }
                     // Pick up changes from other devices whenever the app comes back.
-                    if store.gitConfig != nil { Task { await store.sync(.automatic) } }
+                    if stores.hasGitStores { Task { await stores.syncAll(.automatic) } }
                 default: break
                 }
             }
@@ -104,7 +104,7 @@ struct PassageApp: App {
             Settings {
                 MacSettingsView()
                     .environment(model)
-                    .environment(store)
+                    .environment(stores)
             }
 
             MenuBarExtra(
@@ -113,7 +113,7 @@ struct PassageApp: App {
             ) {
                 MenuBarQuickView()
                     .environment(model)
-                    .environment(store)
+                    .environment(stores)
             }
             .menuBarExtraStyle(.window)
         #endif
@@ -122,7 +122,7 @@ struct PassageApp: App {
     private var rootContent: some View {
         ContentView()
             .environment(model)
-            .environment(store)
+            .environment(stores)
             .environment(remoteTransfer)
             .onOpenURL { url in
                 if let qr = try? QRPayload.parse(url: url) {
@@ -148,25 +148,26 @@ struct PassageApp: App {
             ) { qr in
                 RemoteTransferSheet(qr: qr)
                     .environment(model)
-                    .environment(store)
+                    .environment(stores)
             }
-            .onChange(of: model.identities, initial: true) { _, identities in store.identities = identities }
+            .onChange(of: model.identities, initial: true) { _, identities in stores.identities = identities }
             .onAppear {
                 #if DEBUG
-                    if UserDefaults.standard.bool(forKey: "PassageReset") { store.close() }
+                    if UserDefaults.standard.bool(forKey: "PassageReset") { stores.closeAll() }
                     // Screenshot/automation hook: `-PassageDemo YES` opens the demo store with an
                     // unprotected key (the Simulator can't answer Face ID prompts unattended).
-                    if UserDefaults.standard.bool(forKey: "PassageDemo"), store.store == nil {
-                        store.openDemoStore(using: model, protection: .unprotected)
+                    if UserDefaults.standard.bool(forKey: "PassageDemo"), stores.stores.isEmpty {
+                        stores.openDemoStore(using: model, protection: .unprotected)
                         return
                     }
                 #endif
-                store.restore()
+                stores.restore()
                 #if DEBUG
                     // `-PassageDebugAddRecipient YES` taps "Add This Device as Recipient" after the first sync.
                     if UserDefaults.standard.bool(forKey: "PassageDebugAddRecipient") {
                         Task {
                             try? await Task.sleep(for: .seconds(4))
+                            guard let store = stores.activeStore else { return }
                             do { try await store.addDeviceAsRecipient() } catch { store.errorMessage = error.localizedDescription }
                         }
                     }
@@ -174,12 +175,13 @@ struct PassageApp: App {
                     if let rp = UserDefaults.standard.string(forKey: "PassageDebugPasskey") {
                         Task {
                             try? await Task.sleep(for: .seconds(2))
+                            guard let store = stores.activeStore else { return }
                             let passkey = Passkey.create(relyingParty: rp, userName: "simulator", userHandle: Data("sim-user".utf8))
                             do {
                                 let synced = try await store.save(
                                     passkey.suggestedPath, text: passkey.entryText, isNew: true,
                                     message: "Add passkey for simulator at \(rp).")
-                                await AutoFillStore.learn(passkey.suggestedPath, from: Entry(passkey.entryText))
+                                await store.learnAutoFill(passkey.suggestedPath, from: Entry(passkey.entryText))
                                 print("PASSKEY_SAVED synced=\(synced)")
                             } catch {
                                 store.errorMessage = error.localizedDescription
@@ -189,6 +191,7 @@ struct PassageApp: App {
                     // `-PassageDebugSave <path>` writes a test entry through the normal save path.
                     if let path = UserDefaults.standard.string(forKey: "PassageDebugSave") {
                         Task {
+                            guard let store = stores.activeStore else { return }
                             do {
                                 try await store.save(EntryPath(path), text: "debug-\(Int(Date.now.timeIntervalSince1970))\nusername: simulator\n", isNew: true)
                             } catch {
@@ -200,7 +203,7 @@ struct PassageApp: App {
                     if UserDefaults.standard.bool(forKey: "PassageDebugSetUp") {
                         Task {
                             try? await Task.sleep(for: .seconds(2))
-                            guard store.needsSetup, let device = model.deviceIdentity else { return print("SETUP_SKIPPED") }
+                            guard let store = stores.activeStore, store.needsSetup, let device = model.deviceIdentity else { return print("SETUP_SKIPPED") }
                             do {
                                 try await store.setUpNewStore(device: device, recovery: RecoveryKit(postQuantum: true))
                             } catch {
@@ -209,12 +212,14 @@ struct PassageApp: App {
                         }
                     }
                     // `-PassageClone <url>` clones a repository on launch.
-                    if let remote = UserDefaults.standard.string(forKey: "PassageClone"), store.gitConfig?.remote != remote {
+                    if let remote = UserDefaults.standard.string(forKey: "PassageClone"),
+                        !stores.stores.contains(where: { $0.gitConfig?.remote == remote })
+                    {
                         Task {
                             do {
-                                try await store.clone(remote: remote, branch: nil, username: "", password: "")
+                                try await stores.clone(remote: remote, branch: nil, username: "", password: "")
                             } catch {
-                                store.errorMessage = error.localizedDescription
+                                stores.errorMessage = error.localizedDescription
                             }
                         }
                     }
@@ -257,18 +262,18 @@ struct PassageApp: App {
                 if let pending = CredentialExchangeImport.shared.pending { CredentialImportView(pending: pending) }
             }
             .alert(
-                "Conflicting Edits", isPresented: Binding(get: { !store.conflictCopies.isEmpty }, set: { if !$0 { store.conflictCopies = [] } })
+                "Conflicting Edits", isPresented: Binding(get: { !stores.conflictCopies.isEmpty }, set: { if !$0 { stores.conflictCopies = [] } })
             ) {
                 Button("OK") {}
             } message: {
-                Text("Another device changed the same entries. Their version is kept, and yours was saved alongside as:\n\n\(store.conflictCopies.joined(separator: "\n"))\n\nCompare them and delete the one you don't need.")
+                Text("Another device changed the same entries. Their version is kept, and yours was saved alongside as:\n\n\(stores.conflictCopies.joined(separator: "\n"))\n\nCompare them and delete the one you don't need.")
             }
             .alert(
-                "Store Error", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })
+                "Store Error", isPresented: Binding(get: { stores.firstStoreError != nil }, set: { if !$0 { stores.firstStoreError = nil } })
             ) {
                 Button("OK") {}
             } message: {
-                Text(store.errorMessage ?? "")
+                Text(stores.firstStoreError ?? "")
             }
     }
 }

@@ -77,16 +77,30 @@ final class CredentialExchangeImport {
 }
 
 struct CredentialImportView: View {
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.dismiss) private var dismiss
     let pending: CredentialExchangeImport.Pending
+    @State private var selectedStoreID: UUID?
     @State private var importing = false
     @State private var result: String?
+
+    private var targetStore: StoreModel? {
+        if let selectedStoreID, let match = stores.store(for: selectedStoreID) { return match }
+        return stores.activeStore
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    if stores.stores.count > 1, let activeID = targetStore?.id {
+                        Picker("Store", selection: Binding(get: { selectedStoreID ?? activeID }, set: { selectedStoreID = $0 })) {
+                            ForEach(stores.stores) { store in
+                                Text(store.name).tag(store.id)
+                            }
+                        }
+                        .disabled(importing || result != nil)
+                    }
                     LabeledContent("Logins", value: pending.logins, format: .number)
                     LabeledContent("Passkeys", value: pending.passkeys, format: .number)
                     if pending.skipped > 0 {
@@ -110,11 +124,11 @@ struct CredentialImportView: View {
                     Button(result == nil ? "Import" : "Done", role: .confirm) {
                         if result != nil { dismiss() } else { Task { await run() } }
                     }
-                    .disabled(importing || store.store == nil)
+                    .disabled(importing || targetStore == nil)
                 }
             }
             .overlay {
-                if store.store == nil {
+                if targetStore == nil {
                     ContentUnavailableView(
                         "No Password Store", systemImage: "lock.rectangle.stack",
                         description: Text("Open or connect your store in Passage first, then export again."))
@@ -125,12 +139,13 @@ struct CredentialImportView: View {
     }
 
     private func run() async {
+        guard let store = targetStore else { return }
         importing = true
         defer { importing = false }
         let entries = CredentialImport.entries(for: pending.items, existing: Set(store.snapshot.entries))
         do {
             let synced = try await store.importEntries(entries, message: "Import \(entries.count) entries from \(pending.source).")
-            for entry in entries { await AutoFillStore.learn(entry.path, from: Entry(entry.text)) }
+            for entry in entries { await store.learnAutoFill(entry.path, from: Entry(entry.text)) }
             result = synced
                 ? String(localized: "Imported \(entries.count) entries.")
                 : String(localized: "Imported \(entries.count) entries on this \(DeviceInfo.deviceKind); they'll sync with the next sync.")

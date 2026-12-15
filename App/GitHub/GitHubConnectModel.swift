@@ -134,14 +134,14 @@ final class GitHubConnectModel {
     }
 
     /// Adds a fresh per-store SSH key as a deploy key and clones over SSH.
-    func connect(_ repository: GitHubAPI.Repository, store: StoreModel) async -> Bool {
+    func connect(_ repository: GitHubAPI.Repository, stores: StoreManager) async -> Bool {
         guard let token else { return false }
         let api = GitHubAPI(token: token)
         var keyName: String?
         var deployKey: GitHubAPI.DeployKey?
         do {
             step = .connecting(String(localized: "Creating a key in the Secure Enclave…"))
-            let (key, name) = try store.newStoreSSHKey()
+            let (key, name) = try stores.newStoreSSHKey()
             keyName = name
             step = .connecting(String(localized: "Adding it as a deploy key…"))
             deployKey = try await api.addDeployKey(
@@ -150,13 +150,13 @@ final class GitHubConnectModel {
             step = .connecting(String(localized: "Cloning \(repository.fullName)…"))
             let link = GitStoreConfig.GitHubLink(fullName: repository.fullName, deployKeyID: deployKey!.id)
             do {
-                try await store.clone(
+                try await stores.clone(
                     remote: repository.sshURL, branch: repository.defaultBranch, username: "", password: "", sshKeyName: name,
                     gitHub: link)
             } catch let error as GitError where error.kind == .authentication {
                 // A just-added deploy key can take a moment to become usable.
                 try await Task.sleep(for: .seconds(3))
-                try await store.clone(
+                try await stores.clone(
                     remote: repository.sshURL, branch: repository.defaultBranch, username: "", password: "", sshKeyName: name,
                     gitHub: link)
             }
@@ -165,7 +165,7 @@ final class GitHubConnectModel {
         } catch {
             // Don't leave a dangling deploy key on GitHub or an orphaned key on the device.
             if let deployKey { try? await api.deleteDeployKey(deployKey.id, from: repository.fullName) }
-            if let keyName { store.deleteSSHKey(named: keyName) }
+            if let keyName { stores.deleteSSHKey(named: keyName) }
             step = .failed(error.localizedDescription)
             return false
         }

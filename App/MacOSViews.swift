@@ -28,28 +28,28 @@ struct MacSettingsView: View {
 /// Quick search & copy popover for the macOS menu bar icon.
 struct MenuBarQuickView: View {
     @Environment(AppModel.self) private var model
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.openWindow) private var openWindow
     @State private var query = ""
-    @State private var selected: (path: EntryPath, entry: Entry)?
-    @State private var working: EntryPath?
+    @State private var selected: (ref: StoreEntryRef, storeName: String?, entry: Entry)?
+    @State private var working: StoreEntryRef?
     @State private var error: String?
     @State private var copied: String?
     @FocusState private var searchFocused: Bool
 
-    private var matches: [EntryPath] {
-        Array(store.snapshot.search(query).prefix(12))
+    private var matches: [StoreEntryRef] {
+        stores.searchAll(query).prefix(12).map { StoreEntryRef(storeID: $0.store.id, entry: $0.entry) }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if store.store == nil {
+            if stores.stores.isEmpty {
                 ContentUnavailableView(
                     "No Password Store", systemImage: "lock.rectangle.stack",
                     description: Text("Open Passage to connect or choose your store."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let selected {
-                selectedEntryView(selected.path, entry: selected.entry)
+                selectedEntryView(selected.ref.entry, storeName: selected.storeName, entry: selected.entry)
             } else {
                 searchView
             }
@@ -65,15 +65,15 @@ struct MenuBarQuickView: View {
 
                 Spacer()
 
-                if store.gitConfig != nil {
+                if stores.hasGitStores {
                     Button {
-                        Task { await store.sync() }
+                        Task { await stores.syncAll() }
                     } label: {
                         Image(systemName: "arrow.triangle.2.circlepath")
                     }
                     .buttonStyle(.borderless)
-                    .disabled(store.isSyncing)
-                    .help("Sync Now")
+                    .disabled(stores.isAnySyncing)
+                    .help(stores.stores.count > 1 ? "Sync All Stores" : "Sync Now")
                 }
 
                 Button {
@@ -99,7 +99,7 @@ struct MenuBarQuickView: View {
         .frame(width: 320, height: 380)
         .onChange(of: model.lockRevision) { _, _ in selected = nil }
         .onAppear {
-            store.restore()
+            stores.restore()
             searchFocused = true
         }
         .onDisappear {
@@ -113,7 +113,7 @@ struct MenuBarQuickView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search \(store.snapshot.entries.count) Passwords", text: $query)
+                TextField("Search \(stores.totalEntryCount) Passwords", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                 if !query.isEmpty {
@@ -141,23 +141,26 @@ struct MenuBarQuickView: View {
                 ContentUnavailableView.search(text: query)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(matches) { entry in
+                let showStore = stores.stores.count > 1
+                List(matches) { ref in
+                    let store = stores.store(for: ref.storeID)
+                    let subtitleParts = [showStore ? store?.name : nil, ref.entry.folder.isEmpty ? nil : ref.entry.folder].compactMap { $0 }
                     Button {
-                        Task { await open(entry) }
+                        if let store { Task { await open(ref, in: store) } }
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(entry.name)
+                                Text(ref.entry.name)
                                     .lineLimit(1)
-                                if !entry.folder.isEmpty {
-                                    Text(entry.folder)
+                                if !subtitleParts.isEmpty {
+                                    Text(subtitleParts.joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
                             }
                             Spacer()
-                            if working == entry {
+                            if working == ref {
                                 ProgressView()
                                     .controlSize(.small)
                             }
@@ -172,7 +175,7 @@ struct MenuBarQuickView: View {
         }
     }
 
-    private func selectedEntryView(_ path: EntryPath, entry: Entry) -> some View {
+    private func selectedEntryView(_ path: EntryPath, storeName: String?, entry: Entry) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button {
@@ -182,9 +185,17 @@ struct MenuBarQuickView: View {
                 }
                 .buttonStyle(.borderless)
                 Spacer()
-                Text(path.name)
-                    .font(.headline)
-                    .lineLimit(1)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(path.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    if let storeName {
+                        Text(storeName)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             }
             .padding(10)
 
@@ -254,16 +265,16 @@ struct MenuBarQuickView: View {
         .buttonStyle(.plain)
     }
 
-    private func open(_ entry: EntryPath) async {
-        working = entry
+    private func open(_ ref: StoreEntryRef, in store: StoreModel) async {
+        working = ref
         error = nil
         defer { working = nil }
         do {
-            let ciphertext = try await store.read(entry)
+            let ciphertext = try await store.read(ref.entry)
             let plaintext = try await model.decrypt(ciphertext)
             let parsed = Entry(String(decoding: plaintext, as: UTF8.self))
-            selected = (entry, parsed)
-            await AutoFillStore.learn(entry, from: parsed)
+            selected = (ref, stores.stores.count > 1 ? store.name : nil, parsed)
+            await store.learnAutoFill(ref.entry, from: parsed)
         } catch {
             self.error = error.localizedDescription
         }
@@ -493,9 +504,11 @@ final class MacLifecycle {
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { _ in
             Task { @MainActor in
-                if let route = PendingRoute.take() { PassageEnvironment.model.pendingRoute = route }
-                if PassageEnvironment.store.gitConfig != nil {
-                    await PassageEnvironment.store.sync(.automatic)
+                if let route = PendingRoute.take(fallbackStoreID: PassageEnvironment.stores.activeStore?.id) {
+                    PassageEnvironment.model.pendingRoute = route
+                }
+                if PassageEnvironment.stores.hasGitStores {
+                    await PassageEnvironment.stores.syncAll(.automatic)
                 }
             }
         }
@@ -504,8 +517,8 @@ final class MacLifecycle {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30 * 60))
                 guard !Task.isCancelled else { break }
-                if PassageEnvironment.store.gitConfig != nil {
-                    await PassageEnvironment.store.sync(.automatic)
+                if PassageEnvironment.stores.hasGitStores {
+                    await PassageEnvironment.stores.syncAll(.automatic)
                 }
             }
         }

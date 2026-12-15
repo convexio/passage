@@ -5,7 +5,7 @@ import SwiftUI
 /// Confirms and creates a new passkey: user verification, key generation, then saving it to
 /// the store right away (commit and push), so the passkey isn't only on this phone.
 struct PasskeyRegistrationView: View {
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     let relyingParty: String
     let userName: String
     let userHandle: Data
@@ -20,6 +20,12 @@ struct PasskeyRegistrationView: View {
     }
 
     @State private var phase = Phase.confirm
+    @State private var selectedStoreID: UUID?
+
+    private var targetStore: StoreModel? {
+        if let selectedStoreID, let match = stores.store(for: selectedStoreID) { return match }
+        return stores.activeStore
+    }
 
     var body: some View {
         NavigationStack {
@@ -27,6 +33,14 @@ struct PasskeyRegistrationView: View {
                 Section {
                     LabeledContent("Website", value: relyingParty)
                     LabeledContent("Account", value: userName.isEmpty ? "—" : userName)
+                    if stores.stores.count > 1, let activeID = targetStore?.id {
+                        Picker("Store", selection: Binding(get: { selectedStoreID ?? activeID }, set: { selectedStoreID = $0 })) {
+                            ForEach(stores.stores) { store in
+                                Text(store.name).tag(store.id)
+                            }
+                        }
+                        .disabled(phase != .confirm)
+                    }
                 } footer: {
                     Text("The passkey is saved in your password store, encrypted like your passwords, so you can use it on your other devices too.")
                 }
@@ -73,6 +87,10 @@ struct PasskeyRegistrationView: View {
         } catch {
             return
         }
+        guard let store = targetStore else {
+            phase = .failed(String(localized: "No password store is configured in Passage."))
+            return
+        }
         phase = .saving
         let passkey = Passkey.create(relyingParty: relyingParty, userName: userName, userHandle: userHandle)
         var path = passkey.suggestedPath
@@ -85,7 +103,7 @@ struct PasskeyRegistrationView: View {
             let synced = try await store.save(
                 path, text: passkey.entryText, isNew: true,
                 message: "Add passkey for \(userName.isEmpty ? relyingParty : userName) at \(relyingParty).")
-            await AutoFillStore.learn(path, from: Entry(passkey.entryText))
+            await store.learnAutoFill(path, from: Entry(passkey.entryText))
             if synced {
                 complete(passkey)
             } else {
