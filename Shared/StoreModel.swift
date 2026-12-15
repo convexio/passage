@@ -184,7 +184,7 @@ final class StoreModel: Identifiable {
             identity.recipients.map { $0.hasPrefix("age1pq1") ? "mlkem768x25519" : "X25519" }
         })
         // The device key and any YubiKeys; tags are checked with public keys only.
-        let tags = identities.filter { $0.kind != .imported }.compactMap { $0.recipients.lazy.compactMap { try? TagRecipient($0) }.first }
+        let tags = identities.filter { $0.kind != .imported }.flatMap { $0.recipients.compactMap { try? TagRecipient($0) } }
         let entries = snapshot.entries
         let headers = await store.headers(of: entries)
         let unreadable = Set(entries.filter { entry in

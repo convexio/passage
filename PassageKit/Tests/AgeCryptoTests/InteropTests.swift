@@ -36,12 +36,14 @@ struct InteropTests {
         }
     }
 
-    /// age ≥ 1.3 encrypts to tagged recipients natively; we decrypt with the matching key.
+    /// age ≥ 1.3 encrypts to tagged recipients natively (`p256tag`/`mlkem768p256tag` in 1.3,
+    /// `p256tagv2`/`mlkem768p256tagv2` in 1.4+); we match and decrypt with the matching key.
     @Test(arguments: [false, true])
     func cliEncryptsToTagRecipient(postQuantum: Bool) throws {
         let id = TagIdentity(key: try SoftwareTagKey(postQuantum: postQuantum))
         let recipient = postQuantum ? id.postQuantumRecipient! : id.classicRecipient
         let ct = try CLI.run("age", ["-e", "-r", recipient.encoded], input: message)
+        #expect(try recipient.canDecrypt(Age.header(of: ct)))
         #expect(try Age.decrypt(ct, identities: [id]) == message)
     }
 

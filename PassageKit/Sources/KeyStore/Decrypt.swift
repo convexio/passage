@@ -7,8 +7,8 @@ extension StoredIdentity {
     /// aren't encrypted to any of our identities.
     var stanzaTypes: Set<String> {
         switch kind {
-        case .secureEnclave, .simulator: ["p256tag", "mlkem768p256tag", "piv-p256"]
-        case .yubikey: ["p256tag", "piv-p256"]
+        case .secureEnclave, .simulator: ["p256tag", "p256tagv2", "mlkem768p256tag", "mlkem768p256tagv2", "piv-p256"]
+        case .yubikey: ["p256tag", "p256tagv2", "piv-p256"]
         case .imported: recipients.contains { $0.hasPrefix("age1pq1") } ? ["mlkem768x25519"] : ["X25519"]
         }
     }
@@ -47,7 +47,7 @@ extension IdentityStore {
         // A device key that the header is addressed to wins outright.
         let deviceAddressed = all.contains { identity in
             (identity.kind == .secureEnclave || identity.kind == .simulator)
-                && identity.recipients.compactMap { try? TagRecipient($0) }.first?.canDecrypt(header) == true
+                && identity.recipients.compactMap { try? TagRecipient($0) }.contains { $0.canDecrypt(header) }
         }
         if !deviceAddressed, let hardware {
             for identity in all where identity.kind == .yubikey {

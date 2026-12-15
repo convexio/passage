@@ -1,6 +1,6 @@
-//! Native tagged hardware recipients (`p256tag`, `mlkem768p256tag`, `piv-p256`):
-//! - `age1tag1...` (`p256tag`)
-//! - `age1tagpq1...` (`mlkem768p256tag`)
+//! Native tagged hardware recipients (`p256tag`, `p256tagv2`, `mlkem768p256tag`, `mlkem768p256tagv2`, `piv-p256`):
+//! - `age1tag1...` (`p256tag` / `p256tagv2`)
+//! - `age1tagpq1...` (`mlkem768p256tag` / `mlkem768p256tagv2`)
 //! - `age1se1...` / `age1yubikey1...` (`piv-p256`)
 //!
 //! Supports zero-plugin encryption, public tag matching (`is_addressed` / `can_decrypt`),
@@ -34,7 +34,9 @@ use crate::xwing::{validate_mlkem768_ek, MLKEM_CIPHERTEXT_SIZE, MLKEM_PUBLIC_KEY
 use crate::{unwrap_first, AgeIdentity, AgeRecipient};
 
 const P256TAG_LABEL: &[u8] = b"age-encryption.org/p256tag";
+const P256TAGV2_LABEL: &[u8] = b"age-encryption.org/p256tagv2";
 const MLKEM768P256TAG_LABEL: &[u8] = b"age-encryption.org/mlkem768p256tag";
+const MLKEM768P256TAGV2_LABEL: &[u8] = b"age-encryption.org/mlkem768p256tagv2";
 const COMPRESSED_POINT_SIZE: usize = 33;
 const UNCOMPRESSED_POINT_SIZE: usize = 65;
 
@@ -44,7 +46,9 @@ pub enum TagRecipientKind {
     P256Tag,
     MlKem768P256Tag,
     /// Legacy plugin recipient with the given HRP (`age1se`, `age1yubikey`).
-    PivP256 { hrp: String },
+    PivP256 {
+        hrp: String,
+    },
 }
 
 /// Hardware tagged recipient (`age1tag1...`, `age1tagpq1...`, `age1se1...`, `age1yubikey1...`).
@@ -123,7 +127,8 @@ impl TagRecipient {
     }
 
     /// True if `stanza` is addressed to this key based solely on public data (the 4-byte tag).
-    /// Works across `p256tag`, `mlkem768p256tag`, and `piv-p256` without touching private key material.
+    /// Works across `p256tag`, `p256tagv2`, `mlkem768p256tag`, `mlkem768p256tagv2`, and `piv-p256`
+    /// without touching private key material.
     pub fn is_addressed(&self, stanza: &Stanza) -> bool {
         if stanza.args.len() != 2 {
             return false;
@@ -136,7 +141,12 @@ impl TagRecipient {
         };
         match stanza.stanza_type.as_str() {
             "p256tag" => ct_eq(&tag, &hpke_tag(&enc, &self.p256_public, false)),
+            "p256tagv2" => ct_eq(&tag, &hpke_tag_v2_p256(&enc, &self.p256_public)),
             "mlkem768p256tag" => ct_eq(&tag, &hpke_tag(&enc, &self.p256_public, true)),
+            "mlkem768p256tagv2" => self
+                .mlkem_public
+                .as_ref()
+                .is_some_and(|ek| ct_eq(&tag, &hpke_tag_v2_mlkem(&enc, ek, &self.p256_public))),
             "piv-p256" => ct_eq(&tag, &piv_tag(&self.p256_public)),
             _ => false,
         }
@@ -176,11 +186,8 @@ impl AgeRecipient for TagRecipient {
             TagRecipientKind::P256Tag => {
                 let enc = p256_uncompressed(&eph_pk);
                 let mut ss = dhkem_p256_shared_secret(&ss_t, &enc, &self.p256_public);
-                let ctx = HpkeContext::key_schedule_base(
-                    KEM_DHKEM_P256_HKDF_SHA256,
-                    &ss,
-                    P256TAG_LABEL,
-                );
+                let ctx =
+                    HpkeContext::key_schedule_base(KEM_DHKEM_P256_HKDF_SHA256, &ss, P256TAG_LABEL);
                 ss.zeroize();
                 let body = ctx.seal(&[], file_key)?;
                 let tag = hpke_tag(&enc, &self.p256_public, false);
@@ -203,21 +210,14 @@ impl AgeRecipient for TagRecipient {
                     .map_err(|_| AgeError::InvalidEncoding("ML-KEM encapsulation failed".into()))?;
 
                 let enc_t = p256_uncompressed(&eph_pk);
-                let mut ss = mlkem768_p256_shared_secret(
-                    ss_pq.as_slice(),
-                    &ss_t,
-                    &enc_t,
-                    &self.p256_public,
-                );
+                let mut ss =
+                    mlkem768_p256_shared_secret(ss_pq.as_slice(), &ss_t, &enc_t, &self.p256_public);
                 let mut enc = Vec::with_capacity(MLKEM_CIPHERTEXT_SIZE + UNCOMPRESSED_POINT_SIZE);
                 enc.extend_from_slice(ct_pq.as_slice());
                 enc.extend_from_slice(&enc_t);
 
-                let ctx = HpkeContext::key_schedule_base(
-                    KEM_MLKEM768_P256,
-                    &ss,
-                    MLKEM768P256TAG_LABEL,
-                );
+                let ctx =
+                    HpkeContext::key_schedule_base(KEM_MLKEM768_P256, &ss, MLKEM768P256TAG_LABEL);
                 ss.zeroize();
                 let body = ctx.seal(&[], file_key)?;
                 let tag = hpke_tag(&enc, &self.p256_public, true);
@@ -323,7 +323,7 @@ impl TagPrivateKey for SoftwareTagKey {
     }
 }
 
-/// An identity backed by a `TagPrivateKey` (unwraps `p256tag`, `mlkem768p256tag`, `piv-p256`).
+/// An identity backed by a `TagPrivateKey` (unwraps `p256tag`, `p256tagv2`, `mlkem768p256tag`, `mlkem768p256tagv2`, `piv-p256`).
 pub struct TagIdentity<K: TagPrivateKey> {
     pub key: K,
 }
@@ -360,13 +360,20 @@ impl<K: TagPrivateKey> TagIdentity<K> {
     }
 
     fn unwrap_stanza(&self, stanza: &Stanza) -> Result<Vec<u8>> {
-        let hybrid = match stanza.stanza_type.as_str() {
-            "p256tag" => false,
+        let (hybrid, v2) = match stanza.stanza_type.as_str() {
+            "p256tag" => (false, false),
+            "p256tagv2" => (false, true),
             "mlkem768p256tag" => {
                 if self.key.mlkem_public_key().is_none() {
                     return Err(AgeError::IncorrectIdentity);
                 }
-                true
+                (true, false)
+            }
+            "mlkem768p256tagv2" => {
+                if self.key.mlkem_public_key().is_none() {
+                    return Err(AgeError::IncorrectIdentity);
+                }
+                (true, true)
             }
             "piv-p256" => return self.unwrap_piv(stanza),
             _ => return Err(AgeError::IncorrectIdentity),
@@ -400,7 +407,19 @@ impl<K: TagPrivateKey> TagIdentity<K> {
         }
 
         let pk = self.key.p256_public_key();
-        if !ct_eq(&tag, &hpke_tag(&enc, &pk, hybrid)) {
+        let expected_tag = match (hybrid, v2) {
+            (false, false) => hpke_tag(&enc, &pk, false),
+            (false, true) => hpke_tag_v2_p256(&enc, &pk),
+            (true, false) => hpke_tag(&enc, &pk, true),
+            (true, true) => {
+                let ek = self
+                    .key
+                    .mlkem_public_key()
+                    .ok_or(AgeError::IncorrectIdentity)?;
+                hpke_tag_v2_mlkem(&enc, &ek, &pk)
+            }
+        };
+        if !ct_eq(&tag, &expected_tag) {
             return Err(AgeError::IncorrectIdentity);
         }
 
@@ -410,16 +429,21 @@ impl<K: TagPrivateKey> TagIdentity<K> {
         let mut ss_t = self.key.p256_shared_secret(&share)?;
 
         let ctx = if hybrid {
+            let label = if v2 {
+                MLKEM768P256TAGV2_LABEL
+            } else {
+                MLKEM768P256TAG_LABEL
+            };
             let mut ss_pq = self.key.mlkem_decapsulate(&enc[..MLKEM_CIPHERTEXT_SIZE])?;
             let mut ss = mlkem768_p256_shared_secret(&ss_pq, &ss_t, enc_t, &pk);
             ss_pq.zeroize();
-            let c = HpkeContext::key_schedule_base(KEM_MLKEM768_P256, &ss, MLKEM768P256TAG_LABEL);
+            let c = HpkeContext::key_schedule_base(KEM_MLKEM768_P256, &ss, label);
             ss.zeroize();
             c
         } else {
+            let label = if v2 { P256TAGV2_LABEL } else { P256TAG_LABEL };
             let mut ss = dhkem_p256_shared_secret(&ss_t, &enc, &pk);
-            let c =
-                HpkeContext::key_schedule_base(KEM_DHKEM_P256_HKDF_SHA256, &ss, P256TAG_LABEL);
+            let c = HpkeContext::key_schedule_base(KEM_DHKEM_P256_HKDF_SHA256, &ss, label);
             ss.zeroize();
             c
         };
@@ -526,6 +550,31 @@ fn hpke_tag(enc: &[u8], recipient: &P256PublicKey, hybrid: bool) -> [u8; 4] {
     [prk[0], prk[1], prk[2], prk[3]]
 }
 
+fn hpke_tag_v2_p256(enc: &[u8], recipient: &P256PublicKey) -> [u8; 4] {
+    let r_hash = Sha256::digest(p256_compressed(recipient));
+    let mut ikm = Vec::with_capacity(enc.len() + 32);
+    ikm.extend_from_slice(enc);
+    ikm.extend_from_slice(&r_hash);
+    let (prk, _) = Hkdf::<Sha256>::extract(Some(P256TAGV2_LABEL), &ikm);
+    [prk[0], prk[1], prk[2], prk[3]]
+}
+
+fn hpke_tag_v2_mlkem(
+    enc: &[u8],
+    mlkem_public: &[u8; MLKEM_PUBLIC_KEY_SIZE],
+    recipient: &P256PublicKey,
+) -> [u8; 4] {
+    let mut h = Sha256::new();
+    Sha2Digest::update(&mut h, mlkem_public);
+    Sha2Digest::update(&mut h, p256_uncompressed(recipient));
+    let r_hash = h.finalize();
+    let mut ikm = Vec::with_capacity(enc.len() + 32);
+    ikm.extend_from_slice(enc);
+    ikm.extend_from_slice(&r_hash);
+    let (prk, _) = Hkdf::<Sha256>::extract(Some(MLKEM768P256TAGV2_LABEL), &ikm);
+    [prk[0], prk[1], prk[2], prk[3]]
+}
+
 fn dhkem_p256_shared_secret(dh: &[u8; 32], enc: &[u8], recipient: &P256PublicKey) -> [u8; 32] {
     let mut suite = [0u8; 5];
     suite[..3].copy_from_slice(b"KEM");
@@ -559,4 +608,128 @@ fn mlkem768_p256_shared_secret(
     let mut ss = [0u8; 32];
     ss.copy_from_slice(&out);
     ss
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{decrypt, encrypt, parse_header};
+
+    struct V2TestRecipient {
+        inner: TagRecipient,
+    }
+
+    impl AgeRecipient for V2TestRecipient {
+        fn wrap(&self, file_key: &[u8]) -> Result<Vec<Stanza>> {
+            let ephemeral = P256SecretKey::random(&mut OsRng);
+            let shared = diffie_hellman(
+                ephemeral.to_nonzero_scalar(),
+                self.inner.p256_public.as_affine(),
+            );
+            let mut ss_t = [0u8; 32];
+            ss_t.copy_from_slice(shared.raw_secret_bytes());
+            let eph_pk = ephemeral.public_key();
+
+            match &self.inner.kind {
+                TagRecipientKind::P256Tag => {
+                    let enc = p256_uncompressed(&eph_pk);
+                    let ss = dhkem_p256_shared_secret(&ss_t, &enc, &self.inner.p256_public);
+                    let ctx = HpkeContext::key_schedule_base(
+                        KEM_DHKEM_P256_HKDF_SHA256,
+                        &ss,
+                        P256TAGV2_LABEL,
+                    );
+                    let body = ctx.seal(&[], file_key)?;
+                    let tag = hpke_tag_v2_p256(&enc, &self.inner.p256_public);
+                    Ok(vec![Stanza::new(
+                        "p256tagv2",
+                        vec![base64_strict::encode(&tag), base64_strict::encode(&enc)],
+                        body,
+                    )])
+                }
+                TagRecipientKind::MlKem768P256Tag => {
+                    let ek_bytes = self.inner.mlkem_public.as_ref().unwrap();
+                    let ek_enc: &Encoded<EncapsulationKey<MlKem768Params>> =
+                        ek_bytes.as_slice().try_into().unwrap();
+                    let ek = EncapsulationKey::<MlKem768Params>::from_bytes(ek_enc);
+                    let (ct_pq, ss_pq) = ek.encapsulate(&mut OsRng).unwrap();
+                    let enc_t = p256_uncompressed(&eph_pk);
+                    let ss = mlkem768_p256_shared_secret(
+                        ss_pq.as_slice(),
+                        &ss_t,
+                        &enc_t,
+                        &self.inner.p256_public,
+                    );
+                    let mut enc =
+                        Vec::with_capacity(MLKEM_CIPHERTEXT_SIZE + UNCOMPRESSED_POINT_SIZE);
+                    enc.extend_from_slice(ct_pq.as_slice());
+                    enc.extend_from_slice(&enc_t);
+                    let ctx = HpkeContext::key_schedule_base(
+                        KEM_MLKEM768_P256,
+                        &ss,
+                        MLKEM768P256TAGV2_LABEL,
+                    );
+                    let body = ctx.seal(&[], file_key)?;
+                    let tag = hpke_tag_v2_mlkem(&enc, ek_bytes, &self.inner.p256_public);
+                    Ok(vec![Stanza::new(
+                        "mlkem768p256tagv2",
+                        vec![base64_strict::encode(&tag), base64_strict::encode(&enc)],
+                        body,
+                    )])
+                }
+                TagRecipientKind::PivP256 { .. } => unreachable!(),
+            }
+        }
+
+        fn labels(&self) -> BTreeSet<String> {
+            self.inner.labels()
+        }
+
+        fn encoded(&self) -> String {
+            self.inner.encoded()
+        }
+    }
+
+    #[test]
+    fn decrypts_and_matches_p256tagv2_and_mlkem768p256tagv2() {
+        let message = b"tagged v2 secret\n";
+        let mine = TagIdentity::new(SoftwareTagKey::generate(true));
+        let other = TagIdentity::new(SoftwareTagKey::generate(true));
+
+        // Classic p256tagv2
+        let classic_v2 = V2TestRecipient {
+            inner: mine.classic_recipient(),
+        };
+        let ct_classic = encrypt(message, &[&classic_v2], false).unwrap();
+        let hdr_classic = parse_header(&ct_classic).unwrap();
+        assert_eq!(hdr_classic.stanzas[0].stanza_type, "p256tagv2");
+        assert!(mine.classic_recipient().can_decrypt(&hdr_classic));
+        assert!(mine
+            .post_quantum_recipient()
+            .unwrap()
+            .can_decrypt(&hdr_classic));
+        assert!(!other.classic_recipient().can_decrypt(&hdr_classic));
+        assert_eq!(decrypt(&ct_classic, &[&mine]).unwrap(), message);
+        assert!(matches!(
+            decrypt(&ct_classic, &[&other]),
+            Err(AgeError::NoIdentityMatch(_))
+        ));
+
+        // Hybrid mlkem768p256tagv2
+        let pq_v2 = V2TestRecipient {
+            inner: mine.post_quantum_recipient().unwrap(),
+        };
+        let ct_pq = encrypt(message, &[&pq_v2], false).unwrap();
+        let hdr_pq = parse_header(&ct_pq).unwrap();
+        assert_eq!(hdr_pq.stanzas[0].stanza_type, "mlkem768p256tagv2");
+        assert!(mine.post_quantum_recipient().unwrap().can_decrypt(&hdr_pq));
+        // Classic-only TagRecipient lacks the ML-KEM public key needed to compute v2 hybrid tags.
+        assert!(!mine.classic_recipient().can_decrypt(&hdr_pq));
+        assert!(!other.post_quantum_recipient().unwrap().can_decrypt(&hdr_pq));
+        assert_eq!(decrypt(&ct_pq, &[&mine]).unwrap(), message);
+        assert!(matches!(
+            decrypt(&ct_pq, &[&other]),
+            Err(AgeError::NoIdentityMatch(_))
+        ));
+    }
 }
