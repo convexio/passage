@@ -7,7 +7,7 @@ import Observation
 import PassStore
 
 /// Where the open store comes from.
-struct GitStoreConfig: Codable, Equatable {
+struct GitStoreConfig: Codable, Equatable, Sendable {
     /// Directory name under `StoreModel.gitStoresRoot`.
     var directory: String
     var remote: String
@@ -19,7 +19,7 @@ struct GitStoreConfig: Codable, Equatable {
     /// Set for stores connected through "Connect GitHub".
     var gitHub: GitHubLink?
 
-    struct GitHubLink: Codable, Equatable, Identifiable {
+    struct GitHubLink: Codable, Equatable, Identifiable, Sendable {
         var id: Int { deployKeyID }
         var fullName: String
         var deployKeyID: Int
@@ -61,7 +61,9 @@ enum StoreModelError: LocalizedError {
 }
 
 @MainActor @Observable
-final class StoreModel {
+final class StoreModel: Identifiable {
+    let id: UUID
+    var customName: String?
     private(set) var store: LocalStore?
     private(set) var snapshot = StoreSnapshot.empty
     private(set) var isLoading = false
@@ -72,78 +74,49 @@ final class StoreModel {
     private(set) var gitConfig: GitStoreConfig?
     private(set) var lastCommit: GitRepo.Commit?
     private(set) var isSyncing = false
-    private(set) var cloneProgress: GitProgress?
 
     private var access: FolderAccess?
     private var watcher: FolderWatcher?
     private var refreshTask: Task<Void, Never>?
     private let defaults: UserDefaults
     private let secrets: any SecretStore
-    private static let bookmarkKey = "storeBookmark"
-    private static let gitConfigKey = "gitStore"
-    private static let gitPasswordKey = "git.password"
-    private static let sshKeyKey = "ssh.key"
-    private static let knownHostsKey = "knownHosts"
-    private static let approvedRecipientsKey = "approvedRecipients"
+    private let knownHostsProvider: @MainActor () -> KnownHosts
+    private let sshKeyProvider: @MainActor (String?) throws -> SSHKey
+    private let allAutoFillStoresProvider: @MainActor () -> [AutoFillStoreInfo]
 
-    /// Trusted SSH host keys, beyond the pinned ones.
-    private(set) var knownHosts: KnownHosts
+    private static let sshKeyKey = "ssh.key"
+
+    static func approvedRecipientsKey(for id: UUID) -> String { "approvedRecipients.\(id.uuidString)" }
+    static func gitPasswordKey(for id: UUID) -> String { "git.password.\(id.uuidString)" }
 
     var name: String {
+        if let customName, !customName.isEmpty { return customName }
         if let gitConfig { return Self.displayName(forRemote: gitConfig.remote) }
         return store?.root.lastPathComponent ?? ""
     }
 
-    init(defaults: UserDefaults, secrets: any SecretStore) {
+    init(
+        id: UUID = UUID(),
+        customName: String? = nil,
+        defaults: UserDefaults,
+        secrets: any SecretStore,
+        knownHostsProvider: (@MainActor () -> KnownHosts)? = nil,
+        sshKeyProvider: (@MainActor (String?) throws -> SSHKey)? = nil,
+        allAutoFillStoresProvider: (@MainActor () -> [AutoFillStoreInfo])? = nil
+    ) {
+        self.id = id
+        self.customName = customName
         self.defaults = defaults
         self.secrets = secrets
-        knownHosts = defaults.data(forKey: Self.knownHostsKey).flatMap { try? JSONDecoder().decode(KnownHosts.self, from: $0) }
-            ?? KnownHosts()
+        self.knownHostsProvider = knownHostsProvider ?? { KnownHosts() }
+        self.sshKeyProvider = sshKeyProvider ?? { _ in throw StoreError.notFound("SSH key") }
+        self.allAutoFillStoresProvider = allAutoFillStoresProvider ?? { [] }
         startMonitoringNetwork()
     }
 
-    // MARK: SSH
-
-    /// This device's SSH key, created on first use: in the Secure Enclave where available.
-    func deviceSSHKey() throws -> SSHKey {
-        if let data = try secrets.get(Self.sshKeyKey, context: nil), let key = try? JSONDecoder().decode(SSHKey.self, from: data) {
-            return key
-        }
-        let key = (try? SSHKey.generateSecureEnclave()) ?? .generateEd25519()
-        try secrets.setAvailableAfterFirstUnlock(try JSONEncoder().encode(key), for: Self.sshKeyKey)
-        return key
-    }
-
-    /// Creates an SSH key for one store and returns it with its secret store name.
-    func newStoreSSHKey() throws -> (key: SSHKey, name: String) {
-        let key = (try? SSHKey.generateSecureEnclave()) ?? .generateEd25519()
-        let name = "ssh.key.\(UUID().uuidString)"
-        try secrets.setAvailableAfterFirstUnlock(try JSONEncoder().encode(key), for: name)
-        return (key, name)
-    }
-
-    func deleteSSHKey(named name: String) {
-        try? secrets.delete(name)
-    }
-
-    private func sshKey(named name: String?) throws -> SSHKey {
-        guard let name else { return try deviceSSHKey() }
-        guard let data = try secrets.get(name, context: nil) else { throw StoreError.notFound("SSH key") }
-        return try JSONDecoder().decode(SSHKey.self, from: data)
-    }
-
-    func trust(_ key: HostKey) {
-        knownHosts.trust(key)
-        saveKnownHosts()
-    }
-
-    func forget(_ key: HostKey) {
-        knownHosts.remove(key)
-        saveKnownHosts()
-    }
-
-    private func saveKnownHosts() {
-        defaults.set(try? JSONEncoder().encode(knownHosts), forKey: Self.knownHostsKey)
+    func learnAutoFill(_ entry: EntryPath, from content: Entry) async {
+        let stores = allAutoFillStoresProvider()
+        await AutoFillStore.learn(entry, in: id, from: content, stores: stores.isEmpty ? [AutoFillStoreInfo(id: id, name: name)] : stores)
     }
 
     static var gitStoresRoot: URL {
@@ -165,111 +138,6 @@ final class StoreModel {
                 try? fm.setAttributes(attributes, ofItemAtPath: item.path)
             }
         #endif
-    }
-
-    /// Reopens the store from the last session, if any.
-    func restore() {
-        guard store == nil else { return }
-        if let data = defaults.data(forKey: Self.gitConfigKey), let config = try? JSONDecoder().decode(GitStoreConfig.self, from: data) {
-            do {
-                try attachGit(config)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-            return
-        }
-        guard let bookmark = defaults.data(forKey: Self.bookmarkKey) else { return }
-        do {
-            let (access, refreshed) = try FolderAccess.resolve(bookmark: bookmark)
-            if let refreshed { defaults.set(refreshed, forKey: Self.bookmarkKey) }
-            attach(access)
-        } catch {
-            errorMessage = StoreError.accessDenied.localizedDescription
-            defaults.removeObject(forKey: Self.bookmarkKey)
-        }
-    }
-
-    // MARK: Files folder
-
-    func open(pickedURL url: URL) {
-        close()
-        do {
-            let (access, bookmark) = try FolderAccess.open(pickedURL: url)
-            defaults.set(bookmark, forKey: Self.bookmarkKey)
-            attach(access)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    /// Creates the demo store, encrypted to this device's key (creating one if needed), and
-    /// opens it.
-    func openDemoStore(using model: AppModel, protection: KeyStore.KeyProtection? = nil) {
-        guard let device = model.deviceIdentity ?? model.createDeviceIdentity(name: "This Device", protection: protection) else { return }
-        do {
-            let base: URL
-            #if DEBUG
-                if UserDefaults.standard.bool(forKey: "PassageDemo") {
-                    base = FileManager.default.temporaryDirectory
-                } else {
-                    base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConfig.appGroup)
-                        ?? URL.applicationSupportDirectory
-                }
-            #else
-                base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConfig.appGroup)
-                    ?? URL.applicationSupportDirectory
-            #endif
-            let root = base.appending(path: "Demo Store", directoryHint: .isDirectory)
-            let entries = try DemoStore.create(at: root, recipients: [RecipientParser.parse(device.recommendedRecipient(alongside: []))])
-            open(pickedURL: root)
-            // The contents are known, so AutoFill works without running Prepare AutoFill.
-            Task {
-                await refresh()
-                for entry in entries { await AutoFillStore.learn(entry.path, from: Entry(entry.content)) }
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: Git
-
-    /// Clones `remote` into the app's container and opens it. Throws so the clone sheet can
-    /// show the error inline.
-    func clone(
-        remote: String, branch: String?, username: String, password: String, sshKeyName: String? = nil,
-        gitHub: GitStoreConfig.GitHubLink? = nil
-    ) async throws {
-        close(keepingSSHKey: sshKeyName)
-        let directory = UUID().uuidString
-        let target = Self.gitStoresRoot.appending(path: directory, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: Self.gitStoresRoot, withIntermediateDirectories: true)
-        Self.relaxProtection(of: Self.gitStoresRoot)
-        let credentials: GitCredentials = if GitStoreConfig.isSSH(remote) {
-            .ssh(username: username.isEmpty ? nil : username, key: try sshKey(named: sshKeyName))
-        } else if password.isEmpty {
-            .none
-        } else {
-            .userPassword(username: username, password: password)
-        }
-
-        cloneProgress = GitProgress(receivedObjects: 0, totalObjects: 0, receivedBytes: 0)
-        defer { cloneProgress = nil }
-        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        Self.relaxProtection(of: target)
-        _ = try await GitRepo.clone(
-            remote: remote, into: target, branch: branch, credentials: credentials, knownHosts: knownHosts
-        ) { [weak self] progress in
-            Task { @MainActor in self?.cloneProgress = progress }
-        }
-
-        let config = GitStoreConfig(
-            directory: directory, remote: remote, branch: branch, username: username, sshKeyName: sshKeyName, gitHub: gitHub)
-        if !password.isEmpty && !config.usesSSH {
-            try secrets.setAvailableAfterFirstUnlock(Data(password.utf8), for: Self.gitPasswordKey)
-        }
-        defaults.set(try JSONEncoder().encode(config), forKey: Self.gitConfigKey)
-        try attachGit(config)
     }
 
     // MARK: Readability
@@ -477,11 +345,12 @@ final class StoreModel {
 
     private func reviewRecipients() async {
         guard let store, let current = try? await store.recipientSet() else { return }
-        guard let data = defaults.data(forKey: Self.approvedRecipientsKey),
+        let key = Self.approvedRecipientsKey(for: id)
+        guard let data = defaults.data(forKey: key),
             let approved = try? JSONDecoder().decode(RecipientSet.self, from: data)
         else {
             // First look at this store: what it has now is what the user chose to open.
-            defaults.set(try? JSONEncoder().encode(current.set), forKey: Self.approvedRecipientsKey)
+            defaults.set(try? JSONEncoder().encode(current.set), forKey: key)
             recipientChanges = []
             return
         }
@@ -491,7 +360,7 @@ final class StoreModel {
     /// Accepts the current recipients, e.g. after reviewing `recipientChanges`.
     func approveRecipients() async {
         guard let store, let current = try? await store.recipientSet() else { return }
-        defaults.set(try? JSONEncoder().encode(current.set), forKey: Self.approvedRecipientsKey)
+        defaults.set(try? JSONEncoder().encode(current.set), forKey: Self.approvedRecipientsKey(for: id))
         recipientChanges = []
     }
 
@@ -559,6 +428,7 @@ final class StoreModel {
             endBackgroundTask?()
         }
         let credentials = storedCredentials(for: gitConfig)
+        let knownHosts = knownHostsProvider()
         for attempt in 0..<2 {
             do {
                 let result = try await git.sync(
@@ -699,14 +569,14 @@ final class StoreModel {
     }
 
     private func storedCredentials(for config: GitStoreConfig) -> GitCredentials {
-        if config.usesSSH, let key = try? sshKey(named: config.sshKeyName) {
+        if config.usesSSH, let key = try? sshKeyProvider(config.sshKeyName) {
             return .ssh(username: config.username.isEmpty ? nil : config.username, key: key)
         }
-        guard let data = try? secrets.get(Self.gitPasswordKey, context: nil) else { return .none }
+        guard let data = try? secrets.get(Self.gitPasswordKey(for: id), context: nil) else { return .none }
         return .userPassword(username: config.username, password: String(decoding: data, as: UTF8.self))
     }
 
-    private func attachGit(_ config: GitStoreConfig) throws {
+    func attachGit(_ config: GitStoreConfig) throws {
         let root = Self.gitStoresRoot.appending(path: config.directory, directoryHint: .isDirectory)
         let repo = try GitRepo(opening: root)
         git = repo
@@ -726,7 +596,7 @@ final class StoreModel {
         let flag = "migratedBackgroundRefresh.\(config.directory)"
         guard !defaults.bool(forKey: flag) else { return }
         Self.relaxProtection(of: root)
-        for key in [config.sshKeyName ?? Self.sshKeyKey, Self.gitPasswordKey] {
+        for key in [config.sshKeyName ?? Self.sshKeyKey, Self.gitPasswordKey(for: id)] {
             if let data = try? secrets.get(key, context: nil) { try? secrets.setAvailableAfterFirstUnlock(data, for: key) }
         }
         defaults.set(true, forKey: flag)
@@ -749,17 +619,24 @@ final class StoreModel {
         return work.commits + work.uncommitted
     }
 
-    func close(keepingSSHKey keep: String? = nil) {
+    /// Stops file watchers and releases security-scoped resources without deleting on-disk state.
+    func detach() {
         watcher?.stop()
         access?.close()
         refreshTask?.cancel()
-        if let gitConfig {
-            try? FileManager.default.removeItem(at: Self.gitStoresRoot.appending(path: gitConfig.directory))
-            try? secrets.delete(Self.gitPasswordKey)
-            if let name = gitConfig.sshKeyName, name != keep { try? secrets.delete(name) }
-        }
+        pathMonitor.cancel()
         watcher = nil
         access = nil
+    }
+
+    /// Removes the local clone and per-store credentials when the user closes this store.
+    func cleanupFilesAndCredentials(keepingSSHKey keep: String? = nil) {
+        detach()
+        if let gitConfig {
+            try? FileManager.default.removeItem(at: Self.gitStoresRoot.appending(path: gitConfig.directory))
+            try? secrets.delete(Self.gitPasswordKey(for: id))
+            if let name = gitConfig.sshKeyName, name != keep { try? secrets.delete(name) }
+        }
         store = nil
         git = nil
         gitConfig = nil
@@ -771,10 +648,7 @@ final class StoreModel {
         needsSetup = false
         recipientChanges = []
         recipientsConflict = false
-        defaults.removeObject(forKey: Self.approvedRecipientsKey)
-        if updatesAutoFill { Task { await AutoFillStore.clear() } }
-        defaults.removeObject(forKey: Self.bookmarkKey)
-        defaults.removeObject(forKey: Self.gitConfigKey)
+        defaults.removeObject(forKey: Self.approvedRecipientsKey(for: id))
     }
 
     func refresh() async {
@@ -788,7 +662,12 @@ final class StoreModel {
         }
         needsSetup = snapshot.entries.isEmpty && NewStore.isEmpty(at: store.root)
         await reviewRecipients()
-        if updatesAutoFill { await AutoFillStore.update(entries: snapshot.entries) }
+        if updatesAutoFill {
+            let infos = allAutoFillStoresProvider()
+            await AutoFillStore.update(
+                storeID: id, entries: snapshot.entries,
+                stores: infos.isEmpty ? [AutoFillStoreInfo(id: id, name: name)] : infos)
+        }
         await updateReadability()
     }
 
@@ -800,7 +679,7 @@ final class StoreModel {
         return try await store.read(entry)
     }
 
-    private func attach(_ access: FolderAccess) {
+    func attach(_ access: FolderAccess) {
         self.access = access
         store = LocalStore(root: access.url)
         watcher = FolderWatcher(url: access.url) { [weak self] in

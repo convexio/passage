@@ -17,6 +17,7 @@ extension EnvironmentValues {
 /// the middle, the selected password on the right. Keys and Settings open as sheets.
 struct SplitBrowserView: View {
     @Environment(AppModel.self) private var model
+    @Environment(StoreManager.self) private var stores
     @Environment(StoreModel.self) private var store
     @Environment(RemoteTransferCoordinator.self) private var remoteTransfer
     @Environment(\.scenePhase) private var scenePhase
@@ -27,7 +28,7 @@ struct SplitBrowserView: View {
     }
 
     enum Sheet: String, Identifiable {
-        case keys, settings, decryptFile, audit
+        case keys, settings, decryptFile, audit, addStore
         var id: String { rawValue }
     }
 
@@ -69,6 +70,8 @@ struct SplitBrowserView: View {
                     }
                     ToolbarItem(placement: .automatic) {
                         Menu("More", systemImage: "ellipsis") {
+                            Button("Add Store…", systemImage: "plus.rectangle.on.folder") { sheet = .addStore }
+                            Divider()
                             Button("Security Audit", systemImage: "checkmark.shield") { sheet = .audit }
                             Button("Keys", systemImage: "key") { sheet = .keys }
                             Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { sheet = .decryptFile }
@@ -109,36 +112,44 @@ struct SplitBrowserView: View {
             if let selection, !snapshot.entries.contains(selection) { self.selection = nil }
         }
         .sheet(item: $sheet) { sheet in
-            NavigationStack {
-                Group {
-                    switch sheet {
-                    case .keys: KeysView()
-                    case .settings: SettingsView()
-                    case .decryptFile: DecryptFileView()
-                    case .audit:
-                        SecurityAuditView { entry in
-                            self.sheet = nil
-                            self.sidebar = .all
-                            self.selection = entry
+            if sheet == .addStore {
+                AddStoreSheet()
+            } else {
+                NavigationStack {
+                    Group {
+                        switch sheet {
+                        case .keys: KeysView()
+                        case .settings: SettingsView()
+                        case .decryptFile: DecryptFileView()
+                        case .audit:
+                            SecurityAuditView { entry in
+                                self.sheet = nil
+                                self.sidebar = .all
+                                self.selection = entry
+                            }
+                        case .addStore:
+                            EmptyView()
+                        }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done", role: .confirm) { self.sheet = nil }
                         }
                     }
                 }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done", role: .confirm) { self.sheet = nil }
-                    }
-                }
+                .macSheetFrame(minWidth: 480, minHeight: 440)
             }
-            .macSheetFrame(minWidth: 480, minHeight: 440)
         }
         .onChange(of: model.pendingRoute, initial: true) { _, route in
             guard let route else { return }
-            model.pendingRoute = nil
             switch route {
-            case .entry(let entry):
+            case .entry(let ref):
+                guard ref.storeID == store.id else { return }
+                model.pendingRoute = nil
                 sidebar = .all
-                selection = entry
+                selection = ref.entry
             case .search:
+                model.pendingRoute = nil
                 focusSearchWhenActive = true
                 focusSearchIfActive()
             }
@@ -199,8 +210,9 @@ struct SplitBrowserView: View {
     #endif
 }
 
-/// All Passwords and the folder tree.
+/// All Passwords, store switcher (when multiple stores are open), and the folder tree.
 private struct FolderSidebar: View {
+    @Environment(StoreManager.self) private var stores
     @Environment(StoreModel.self) private var store
     @Binding var selection: SplitBrowserView.SidebarItem?
 
@@ -222,6 +234,31 @@ private struct FolderSidebar: View {
 
     private var listContent: some View {
         List(selection: $selection) {
+            if stores.stores.count > 1 {
+                Section("Stores") {
+                    ForEach(stores.stores) { candidate in
+                        Button {
+                            stores.select(candidate.id)
+                        } label: {
+                            HStack {
+                                Label(
+                                    candidate.name,
+                                    systemImage: candidate.gitConfig != nil ? "arrow.triangle.branch" : "folder"
+                                )
+                                Spacer()
+                                if candidate.id == store.id {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tint)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .badge(candidate.snapshot.entries.count)
+                    }
+                }
+            }
             Label("All Passwords", systemImage: "key.horizontal")
                 .badge(store.snapshot.entries.count)
                 .tag(SplitBrowserView.SidebarItem.all)

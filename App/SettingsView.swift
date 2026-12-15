@@ -3,11 +3,14 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @Environment(StoreModel.self) private var store
-    @State private var confirmingClose = false
+    @Environment(StoreManager.self) private var stores
+    @State private var closingStore: StoreModel?
     /// Changes only in the local clone, which closing would delete.
     @State private var unpushed = 0
-    @State private var removingDeployKey: GitStoreConfig.GitHubLink?
+    @State private var removingDeployKey: (storeID: UUID, link: GitStoreConfig.GitHubLink)?
+    @State private var renamingStore: StoreModel?
+    @State private var renameText = ""
+    @State private var addingStore = false
     @State private var sshKey: String?
     @State private var autoFillStatus: String?
     @State private var preparing = false
@@ -46,14 +49,14 @@ struct SettingsView: View {
                 }
             #endif
 
-            if store.store != nil {
+            if !stores.stores.isEmpty {
                 Section {
                     Button(preparing ? "Preparing…" : "Prepare AutoFill", systemImage: "key.viewfinder") {
                         Task {
                             preparing = true
                             defer { preparing = false }
                             do {
-                                let n = try await model.prepareAutoFill(store: store)
+                                let n = try await model.prepareAutoFill(stores: stores.stores)
                                 autoFillStatus = String(localized: "Indexed \(n) entries.")
                             } catch {
                                 autoFillStatus = error.localizedDescription
@@ -86,79 +89,117 @@ struct SettingsView: View {
                 Text("This device's key is in the Secure Enclave. GitHub's host keys are built in.")
             }
 
-            if store.store != nil {
-                Section {
-                    if let git = store.gitConfig {
-                        LabeledContent("Repository", value: git.gitHub?.fullName ?? git.remote)
-                        if let gitHub = git.gitHub, let url = URL(string: "https://github.com/\(gitHub.fullName)/settings/keys") {
-                            Link(destination: url) { Label("Deploy Keys on GitHub", systemImage: "arrow.up.forward.app") }
-                        }
-                        if let commit = store.lastCommit {
-                            LabeledContent("Last Commit") {
-                                VStack(alignment: .trailing) {
-                                    Text(commit.summary)
-                                    Text(commit.date, format: .relative(presentation: .named))
-                                        .font(.caption)
-                                }
-                            }
-                        }
-                        Button(store.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath") {
-                            Task { await store.sync() }
-                        }
-                        .disabled(store.isSyncing)
-                    } else {
-                        LabeledContent("Folder", value: store.name)
-                    }
-                    LabeledContent("Entries", value: store.snapshot.entries.count, format: .number)
-                    Button("Close Store", role: .destructive) {
-                        Task {
-                            unpushed = await store.unpushedChangeCount()
-                            confirmingClose = true
-                        }
-                    }
-                } header: {
-                    Text("Store")
-                } footer: {
-                    if store.gitConfig?.gitHub != nil {
-                        Text("Closing deletes the local clone and this store's SSH key. Also remove the \"Passage on …\" deploy key on GitHub; the key itself is gone either way.")
-                    } else if store.gitConfig != nil {
-                        Text("Closing deletes the local clone and the saved token. The remote repository is not touched.")
-                    } else {
-                        Text("Closing only forgets the folder. Nothing is deleted.")
-                    }
-                }
+            ForEach(stores.stores) { store in
+                storeSection(for: store)
+            }
+
+            Section {
+                Button("Add Store…", systemImage: "plus.rectangle.on.folder") { addingStore = true }
             }
         }
         .groupedFormStyle()
         .navigationTitle("Settings")
-        .task { sshKey = try? store.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment) }
-        .confirmationDialog("Close \(store.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
+        .task { sshKey = try? stores.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment) }
+        .sheet(isPresented: $addingStore) { AddStoreSheet() }
+        .alert(
+            "Rename Store",
+            isPresented: Binding(get: { renamingStore != nil }, set: { if !$0 { renamingStore = nil } }),
+            presenting: renamingStore
+        ) { target in
+            TextField("Store Name", text: $renameText)
+            Button("Save") { stores.rename(target.id, to: renameText) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Leave empty to use the repository or folder name.")
+        }
+        .confirmationDialog(
+            "Close \(closingStore?.name ?? "Store")?",
+            isPresented: Binding(get: { closingStore != nil }, set: { if !$0 { closingStore = nil } }),
+            titleVisibility: .visible,
+            presenting: closingStore
+        ) { target in
             if unpushed > 0 {
-                Button("Sync Now") { Task { await store.sync() } }
+                Button("Sync Now") { Task { await target.sync() } }
             }
-            if let link = store.gitConfig?.gitHub {
-                Button("Close and Remove Deploy Key…") { removingDeployKey = link }
+            if let link = target.gitConfig?.gitHub {
+                Button("Close and Remove Deploy Key…") { removingDeployKey = (target.id, link) }
             }
-            Button(unpushed > 0 ? "Close and Discard Changes" : "Close Store", role: .destructive) { store.close() }
-        } message: {
+            Button(unpushed > 0 ? "Close and Discard Changes" : "Close Store", role: .destructive) {
+                stores.close(target.id)
+            }
+        } message: { _ in
             if unpushed > 0 {
                 Text("^[\(unpushed) change](inflect: true) on this device hasn't reached the remote yet and will be lost. Sync first to keep it.")
             }
         }
-        .sheet(item: $removingDeployKey) { RemoveDeployKeyView(link: $0) }
+        .sheet(
+            isPresented: Binding(get: { removingDeployKey != nil }, set: { if !$0 { removingDeployKey = nil } })
+        ) {
+            if let removal = removingDeployKey {
+                RemoveDeployKeyView(storeID: removal.storeID, link: removal.link)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func storeSection(for store: StoreModel) -> some View {
+        Section {
+            if let git = store.gitConfig {
+                LabeledContent("Repository", value: git.gitHub?.fullName ?? git.remote)
+                if let gitHub = git.gitHub, let url = URL(string: "https://github.com/\(gitHub.fullName)/settings/keys") {
+                    Link(destination: url) { Label("Deploy Keys on GitHub", systemImage: "arrow.up.forward.app") }
+                }
+                if let commit = store.lastCommit {
+                    LabeledContent("Last Commit") {
+                        VStack(alignment: .trailing) {
+                            Text(commit.summary)
+                            Text(commit.date, format: .relative(presentation: .named))
+                                .font(.caption)
+                        }
+                    }
+                }
+                Button(store.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath") {
+                    Task { await store.sync() }
+                }
+                .disabled(store.isSyncing)
+            } else {
+                LabeledContent("Folder", value: store.store?.root.lastPathComponent ?? store.name)
+            }
+            LabeledContent("Entries", value: store.snapshot.entries.count, format: .number)
+            Button("Rename…", systemImage: "pencil") {
+                renameText = store.customName ?? store.name
+                renamingStore = store
+            }
+            Button("Close Store", role: .destructive) {
+                Task {
+                    unpushed = await store.unpushedChangeCount()
+                    closingStore = store
+                }
+            }
+        } header: {
+            Text(stores.stores.count > 1 ? store.name : "Store")
+        } footer: {
+            if store.gitConfig?.gitHub != nil {
+                Text("Closing deletes the local clone and this store's SSH key. Also remove the \"Passage on …\" deploy key on GitHub; the key itself is gone either way.")
+            } else if store.gitConfig != nil {
+                Text("Closing deletes the local clone and the saved token. The remote repository is not touched.")
+            } else {
+                Text("Closing only forgets the folder. Nothing is deleted.")
+            }
+        }
     }
 }
 
 struct KnownHostsView: View {
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
 
     var body: some View {
         List {
             Section("Trusted") {
-                ForEach(store.knownHosts.keys.sorted { $0.host < $1.host }, id: \.self) { key in
+                ForEach(stores.knownHosts.keys.sorted { $0.host < $1.host }, id: \.self) { key in
                     HostKeyRow(key: key)
                         .swipeActions {
-                            Button("Remove", role: .destructive) { store.forget(key) }
+                            Button("Remove", role: .destructive) { stores.forget(key) }
                         }
                 }
             }
@@ -171,7 +212,7 @@ struct KnownHostsView: View {
             }
         }
         .overlay {
-            if store.knownHosts.keys.isEmpty && KnownHosts.pinned.isEmpty { ContentUnavailableView("No Known Hosts", systemImage: "server.rack") }
+            if stores.knownHosts.keys.isEmpty && KnownHosts.pinned.isEmpty { ContentUnavailableView("No Known Hosts", systemImage: "server.rack") }
         }
         .navigationTitle("Known Hosts")
     }

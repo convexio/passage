@@ -14,12 +14,12 @@ private let log = Logger(subsystem: "de.convexio.passage", category: "AutoFill")
 /// and never syncs; decryption asks for Face ID inside the extension.
 final class CredentialProviderViewController: ASCredentialProviderViewController {
     private let model = AppModel.live()
-    private let store: StoreModel = {
-        let store = StoreModel(
+    private let stores: StoreManager = {
+        let stores = StoreManager(
             defaults: AppModel.sharedDefaults,
             secrets: KeychainSecretStore(service: AppConfig.keychainService + ".git", accessGroup: AppConfig.keychainAccessGroup))
-        store.updatesAutoFill = false
-        return store
+        stores.updatesAutoFill = false
+        return stores
     }()
 
     // MARK: Requests
@@ -54,10 +54,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             extensionContext.cancelRequest(withError: ASExtensionError(.failed))
             return
         }
-        store.restore()
+        stores.restore()
         // The site already has one of our passkeys for this account.
         let excluded = Set((request.excludedCredentials ?? []).map(\.credentialID))
-        let ours = AutoFillMatcher.passkeys(AutoFillStore.load().items, relyingParty: identity.relyingPartyIdentifier)
+        let allItems = AutoFillStore.loadAll(fallbackStoreID: stores.activeStore?.id).values.flatMap(\.items)
+        let ours = AutoFillMatcher.passkeys(allItems, relyingParty: identity.relyingPartyIdentifier)
         if ours.contains(where: { excluded.contains($0.passkey!.credentialID) }) {
             extensionContext.cancelRequest(withError: ASExtensionError(.matchedExcludedCredential))
             return
@@ -71,7 +72,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                     attestationObject: passkey.attestationObject()))
             })
             .environment(model)
-            .environment(store)
+            .environment(stores)
         host(registration)
     }
 
@@ -83,15 +84,19 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     override func reportUnknownPublicKeyCredential(forRelyingParty relyingParty: String, credentialID: Data) {
         log.info("reportUnknownPublicKeyCredential")
-        Task { await AutoFillStore.report { $0.markUnknown(relyingParty: relyingParty, credentialID: credentialID) } }
+        stores.restore()
+        let infos = stores.autoFillStoreInfos
+        Task { await AutoFillStore.report(stores: infos) { $0.markUnknown(relyingParty: relyingParty, credentialID: credentialID) } }
     }
 
     override func reportAllAcceptedPublicKeyCredentials(
         forRelyingParty relyingParty: String, userHandle: Data, acceptedCredentialIDs: [Data]
     ) {
         log.info("reportAllAcceptedPublicKeyCredentials")
+        stores.restore()
+        let infos = stores.autoFillStoreInfos
         Task {
-            await AutoFillStore.report {
+            await AutoFillStore.report(stores: infos) {
                 $0.markAccepted(relyingParty: relyingParty, userHandle: userHandle, accepted: acceptedCredentialIDs)
             }
         }
@@ -99,7 +104,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     override func reportPublicKeyCredentialUpdate(forRelyingParty relyingParty: String, userHandle: Data, newName: String) {
         log.info("reportPublicKeyCredentialUpdate")
-        Task { await AutoFillStore.report { $0.rename(relyingParty: relyingParty, userHandle: userHandle, to: newName) } }
+        stores.restore()
+        let infos = stores.autoFillStoreInfos
+        Task { await AutoFillStore.report(stores: infos) { $0.rename(relyingParty: relyingParty, userHandle: userHandle, to: newName) } }
     }
 
     #if os(macOS)
@@ -132,13 +139,19 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// a YubiKey tap.
     override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
         log.info("provideCredentialWithoutUserInteraction type=\(credentialRequest.type.rawValue, privacy: .public)")
-        guard let path = credentialRequest.credentialIdentity.recordIdentifier else {
+        guard let recordID = credentialRequest.credentialIdentity.recordIdentifier else {
             extensionContext.cancelRequest(withError: ASExtensionError(.credentialIdentityNotFound))
             return
         }
         Task { @MainActor in
-            store.restore()
-            let entry = EntryPath(path)
+            stores.restore()
+            guard let ref = StoreEntryRef.decode(recordID, fallbackStoreID: stores.activeStore?.id),
+                let store = stores.store(for: ref.storeID)
+            else {
+                extensionContext.cancelRequest(withError: ASExtensionError(.credentialIdentityNotFound))
+                return
+            }
+            let entry = ref.entry
             let content: Entry, userVerified: Bool
             do {
                 let plaintext: Data
@@ -152,7 +165,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 extensionContext.cancelRequest(withError: ASExtensionError(.userInteractionRequired))
                 return
             }
-            await AutoFillStore.learn(entry, from: content)
+            await store.learnAutoFill(entry, from: content)
 
             if let request = credentialRequest as? ASPasskeyCredentialRequest {
                 guard let passkey = Passkey(entry: content),
@@ -181,27 +194,32 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// A QuickType suggestion was picked: decrypt that entry directly.
     override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
         log.info("prepareInterfaceToProvideCredential type=\(credentialRequest.type.rawValue, privacy: .public)")
+        stores.restore()
+        let fallbackID = stores.activeStore?.id
         if let request = credentialRequest as? ASPasskeyCredentialRequest,
             let identity = request.credentialIdentity as? ASPasskeyCredentialIdentity
         {
             let passkey = PasskeyRequest(
                 relyingParty: identity.relyingPartyIdentifier, clientDataHash: request.clientDataHash,
                 allowedCredentials: [identity.credentialID])
-            show(.passkey(passkey), services: [], autoSelect: identity.recordIdentifier.map(EntryPath.init))
+            let ref = identity.recordIdentifier.flatMap { StoreEntryRef.decode($0, fallbackStoreID: fallbackID) }
+            show(.passkey(passkey), services: [], autoSelect: ref)
             return
         }
         let kind: PickerKind = credentialRequest.type == .oneTimeCode ? .oneTimeCode : .password
-        guard let path = credentialRequest.credentialIdentity.recordIdentifier else {
+        guard let recordID = credentialRequest.credentialIdentity.recordIdentifier,
+            let ref = StoreEntryRef.decode(recordID, fallbackStoreID: fallbackID)
+        else {
             show(kind, services: [credentialRequest.credentialIdentity.serviceIdentifier])
             return
         }
-        show(kind, services: [credentialRequest.credentialIdentity.serviceIdentifier], autoSelect: EntryPath(path))
+        show(kind, services: [credentialRequest.credentialIdentity.serviceIdentifier], autoSelect: ref)
     }
 
     // MARK: UI
 
-    private func show(_ kind: PickerKind, services: [ASCredentialServiceIdentifier], autoSelect: EntryPath? = nil) {
-        store.restore()
+    private func show(_ kind: PickerKind, services: [ASCredentialServiceIdentifier], autoSelect: StoreEntryRef? = nil) {
+        stores.restore()
         let picker = CredentialPickerView(
             kind: kind, services: services.map(\.identifier), autoSelect: autoSelect,
             cancel: { [weak self] in
@@ -211,7 +229,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 self?.complete(completion)
             })
             .environment(model)
-            .environment(store)
+            .environment(stores)
         host(picker)
     }
 

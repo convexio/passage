@@ -59,7 +59,7 @@ struct EntryView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .decrypted(let e, _):
-                EntryDetail(entry: e, breachStatus: breachStatus, copy: copy)
+                EntryDetail(storeID: store.id, entry: e, breachStatus: breachStatus, copy: copy)
             case .failed(let message):
                 ContentUnavailableView {
                     Label("Can't Decrypt", systemImage: "lock.trianglebadge.exclamationmark")
@@ -161,7 +161,7 @@ struct EntryView: View {
             let text = String(decoding: plaintext, as: UTF8.self)
             let parsed = Entry(text)
             phase = .decrypted(parsed, text: text)
-            await AutoFillStore.learn(entry, from: parsed)
+            await store.learnAutoFill(entry, from: parsed)
         } catch {
             if store.readability?.unreadable.contains(entry) == true {
                 phase = .failed(String(localized: "This entry isn't encrypted to this device yet. Add the device as a recipient and run passage reencrypt on your computer."))
@@ -192,6 +192,7 @@ struct EntryView: View {
 }
 
 private struct EntryDetail: View {
+    let storeID: UUID
     let entry: Entry
     let breachStatus: EntryView.BreachStatus
     let copy: (String, String) -> Void
@@ -208,7 +209,7 @@ private struct EntryDetail: View {
                 } header: {
                     Label("Passkey", systemImage: "person.badge.key")
                 } footer: {
-                    if AutoFillStore.load().staleCredentialIDs?.contains(passkey.credentialID) == true {
+                    if AutoFillStore.load(storeID: storeID).staleCredentialIDs?.contains(passkey.credentialID) == true {
                         Text("\(passkey.relyingParty) reported that it no longer knows this passkey, so AutoFill doesn't offer it. If you deleted it on the website, you can delete this entry.")
                             .foregroundStyle(.orange)
                     } else {

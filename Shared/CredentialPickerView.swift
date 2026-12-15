@@ -29,35 +29,54 @@ enum PickerCompletion {
 /// entry decrypts it (Face ID) and completes the request.
 struct CredentialPickerView: View {
     @Environment(AppModel.self) private var model
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     let kind: PickerKind
     let services: [String]
-    let autoSelect: EntryPath?
+    let autoSelect: StoreEntryRef?
     let cancel: () -> Void
     let complete: (PickerCompletion) -> Void
 
     @State private var query = ""
-    @State private var working: EntryPath?
+    @State private var working: StoreEntryRef?
     @State private var error: String?
     @State private var textChoices: (EntryPath, Entry)?
     /// Set when Face ID couldn't be shown automatically; the user continues by tapping.
-    @State private var needsTap: EntryPath?
+    @State private var needsTap: StoreEntryRef?
 
-    private var index: AutoFillIndex { AutoFillStore.load().updated(for: store.snapshot.entries) }
-
-    private var suggested: [EntryPath] {
-        if case .passkey(let request) = kind {
-            let index = index
-            return AutoFillMatcher.passkeys(
-                index.items, relyingParty: request.relyingParty, allowed: request.allowedCredentials, stale: index.staleCredentialIDs ?? []
-            ).map { EntryPath($0.path) }
+    private var indexesByStore: [(store: StoreModel, index: AutoFillIndex)] {
+        let loaded = AutoFillStore.loadAll(fallbackStoreID: stores.activeStore?.id)
+        return stores.stores.map { store in
+            let current = loaded[store.id] ?? AutoFillIndex()
+            return (store, current.updated(for: store.snapshot.entries))
         }
-        var seen = Set<String>()
-        return services.flatMap { AutoFillMatcher.match(index.items, service: $0) }
-            .filter { $0.passkey == nil }
-            .filter { kind != .oneTimeCode || $0.hasOTP || !$0.fromContent }
-            .filter { seen.insert($0.path).inserted }
-            .map { EntryPath($0.path) }
+    }
+
+    private var suggested: [StoreEntryRef] {
+        let pairs = indexesByStore
+        if case .passkey(let request) = kind {
+            return pairs.flatMap { store, index in
+                AutoFillMatcher.passkeys(
+                    index.items, relyingParty: request.relyingParty, allowed: request.allowedCredentials, stale: index.staleCredentialIDs ?? []
+                ).map { StoreEntryRef(storeID: store.id, entry: EntryPath($0.path)) }
+            }
+        }
+        var seen = Set<StoreEntryRef>()
+        var results: [StoreEntryRef] = []
+        for (store, index) in pairs {
+            for service in services {
+                for item in AutoFillMatcher.match(index.items, service: service) {
+                    guard item.passkey == nil else { continue }
+                    guard kind != .oneTimeCode || item.hasOTP || !item.fromContent else { continue }
+                    let ref = StoreEntryRef(storeID: store.id, entry: EntryPath(item.path))
+                    if seen.insert(ref).inserted { results.append(ref) }
+                }
+            }
+        }
+        return results
+    }
+
+    private var allMatches: [StoreEntryRef] {
+        stores.searchAll(query).map { StoreEntryRef(storeID: $0.store.id, entry: $0.entry) }
     }
 
     private var serviceHost: String? {
@@ -77,7 +96,7 @@ struct CredentialPickerView: View {
     var body: some View {
         Group {
             if let autoSelect, autoSelecting {
-                UnlockingView(entry: autoSelect, isPasskey: isPasskey, cancel: cancel)
+                UnlockingView(entry: autoSelect.entry, storeName: stores.stores.count > 1 ? stores.store(for: autoSelect.storeID)?.name : nil, isPasskey: isPasskey, cancel: cancel)
             } else {
                 picker
             }
@@ -108,7 +127,7 @@ struct CredentialPickerView: View {
                         Button("Continue with \(DeviceInfo.biometryLabel)", systemImage: DeviceInfo.biometrySymbol) { Task { await pick(needsTap) } }
                             .bold()
                     } footer: {
-                        Text(needsTap.path)
+                        Text(needsTap.entry.path)
                     }
                 }
                 if let error {
@@ -121,7 +140,7 @@ struct CredentialPickerView: View {
                 }
                 if !isPasskey {
                     Section(query.isEmpty ? "All Passwords" : "Results") {
-                        ForEach(store.snapshot.search(query)) { row($0) }
+                        ForEach(allMatches) { row($0) }
                     }
                 } else if suggested.isEmpty {
                     ContentUnavailableView(
@@ -130,7 +149,7 @@ struct CredentialPickerView: View {
                 }
             }
             .overlay {
-                if store.store == nil {
+                if stores.stores.isEmpty {
                     ContentUnavailableView(
                         "No Password Store", systemImage: "lock.rectangle.stack",
                         description: Text("Open the Passage app and set up your store first."))
@@ -162,30 +181,37 @@ struct CredentialPickerView: View {
         }
     }
 
-    private func row(_ entry: EntryPath) -> some View {
-        Button {
-            Task { await pick(entry) }
+    private func row(_ ref: StoreEntryRef) -> some View {
+        let storeName = stores.stores.count > 1 ? stores.store(for: ref.storeID)?.name : nil
+        let subtitleParts = [storeName, ref.entry.folder.isEmpty ? nil : ref.entry.folder].compactMap { $0 }
+        return Button {
+            Task { await pick(ref) }
         } label: {
             HStack {
                 VStack(alignment: .leading) {
-                    Text(entry.name)
-                    if !entry.folder.isEmpty {
-                        Text(entry.folder).font(.caption).foregroundStyle(.secondary)
+                    Text(ref.entry.name)
+                    if !subtitleParts.isEmpty {
+                        Text(subtitleParts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                if working == entry { ProgressView() }
+                if working == ref { ProgressView() }
             }
         }
         .tint(.primary)
         .disabled(working != nil)
     }
 
-    /// Decrypts `entry` and completes the request. Returns false if Face ID couldn't be shown
+    /// Decrypts `ref` and completes the request. Returns false if Face ID couldn't be shown
     /// yet (only reported when `automatic`, so the caller can retry).
     @discardableResult
-    private func pick(_ entry: EntryPath, automatic: Bool = false) async -> Bool {
-        working = entry
+    private func pick(_ ref: StoreEntryRef, automatic: Bool = false) async -> Bool {
+        guard let store = stores.store(for: ref.storeID) else {
+            error = String(localized: "This password store is no longer available.")
+            return true
+        }
+        let entry = ref.entry
+        working = ref
         error = nil
         defer { working = nil }
         do {
@@ -202,7 +228,7 @@ struct CredentialPickerView: View {
             }
             needsTap = nil
             let content = Entry(String(decoding: plaintext, as: UTF8.self))
-            await AutoFillStore.learn(entry, from: content)
+            await store.learnAutoFill(entry, from: content)
             switch kind {
             case .password:
                 guard let password = content.password else {
@@ -238,10 +264,12 @@ struct CredentialPickerView: View {
 /// sheet is up, so it's briefly visible before and during the prompt.
 private struct UnlockingView: View {
     let entry: EntryPath
+    let storeName: String?
     let isPasskey: Bool
     let cancel: () -> Void
 
     var body: some View {
+        let subtitleParts = [storeName, entry.folder.isEmpty ? nil : entry.folder].compactMap { $0 }
         VStack(spacing: 20) {
             Spacer()
             Image(systemName: DeviceInfo.biometrySymbol)
@@ -254,8 +282,8 @@ private struct UnlockingView: View {
                 Label(entry.name, systemImage: isPasskey ? "person.badge.key" : "key.horizontal")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if !entry.folder.isEmpty {
-                    Text(entry.folder)
+                if !subtitleParts.isEmpty {
+                    Text(subtitleParts.joined(separator: " · "))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }

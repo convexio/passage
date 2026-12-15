@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Where the app should navigate when an intent opens it.
 enum PendingRoute: Equatable {
-    case entry(EntryPath)
+    case entry(StoreEntryRef)
     case search
 
     /// Hands a route to the app across processes: an intent run by the Controls extension
@@ -14,20 +14,22 @@ enum PendingRoute: Equatable {
     @MainActor static func post(_ route: PendingRoute) {
         let value = switch route {
         case .search: "search"
-        case .entry(let entry): "entry:" + entry.path
+        case .entry(let ref): "entry:" + ref.encoded
         }
         AppModel.sharedDefaults.set([value, Date.now.timeIntervalSince1970] as [Any], forKey: "pendingRoute")
     }
 
     /// The posted route, if any and recent; clears it.
-    @MainActor static func take() -> PendingRoute? {
+    @MainActor static func take(fallbackStoreID: UUID? = nil) -> PendingRoute? {
         let defaults = AppModel.sharedDefaults
         guard let stored = defaults.array(forKey: "pendingRoute"), let value = stored.first as? String,
             let time = stored.last as? Double, Date.now.timeIntervalSince1970 - time < 60
         else { return nil }
         defaults.removeObject(forKey: "pendingRoute")
         if value == "search" { return .search }
-        if value.hasPrefix("entry:") { return .entry(EntryPath(String(value.dropFirst(6)))) }
+        if value.hasPrefix("entry:"), let ref = StoreEntryRef.decode(String(value.dropFirst(6)), fallbackStoreID: fallbackStoreID) {
+            return .entry(ref)
+        }
         return nil
     }
 }
@@ -51,27 +53,27 @@ enum PassageEnvironment {
         return AppModel.live()
     }()
 
-    static let store: StoreModel = {
+    static let stores: StoreManager = {
         #if DEBUG
             if UserDefaults.standard.bool(forKey: "PassageDemo") {
-                return StoreModel(
+                return StoreManager(
                     defaults: UserDefaults(suiteName: "de.convexio.passage.demo") ?? .standard,
                     secrets: InMemorySecretStore()
                 )
             }
         #endif
-        return StoreModel(
+        return StoreManager(
             defaults: AppModel.sharedDefaults,
             secrets: KeychainSecretStore(service: AppConfig.keychainService + ".git", accessGroup: AppConfig.keychainAccessGroup)
         )
     }()
 
-    /// The store, opened and scanned (intents can run before any UI has appeared).
-    static func loadedStore() async throws -> StoreModel {
-        store.restore()
-        guard store.store != nil else { throw IntentError.noStore }
-        if store.snapshot.entries.isEmpty { await store.refresh() }
-        return store
+    /// Restores all stores and ensures their snapshots are loaded (intents can run before any UI).
+    static func loadedStores() async throws -> StoreManager {
+        stores.restore()
+        guard !stores.stores.isEmpty else { throw IntentError.noStore }
+        await stores.refreshAllIfNeeded()
+        return stores
     }
 }
 
@@ -97,30 +99,54 @@ struct PasswordEntity: AppEntity {
     static let defaultQuery = PasswordQuery()
 
     let id: String
+    let storeName: String?
+
+    init(id: String, storeName: String? = nil) {
+        self.id = id
+        self.storeName = storeName
+    }
 
     var displayRepresentation: DisplayRepresentation {
-        let entry = EntryPath(id)
+        let entry = StoreEntryRef.decode(id)?.entry ?? EntryPath(id)
+        let parts = [storeName, entry.folder.isEmpty ? nil : entry.folder].compactMap { $0 }
+        let subtitle = parts.isEmpty ? nil : parts.joined(separator: " · ")
         return DisplayRepresentation(
-            title: "\(entry.name)", subtitle: entry.folder.isEmpty ? nil : "\(entry.folder)", image: .init(systemName: "key.horizontal"))
+            title: "\(entry.name)", subtitle: subtitle.map { "\($0)" }, image: .init(systemName: "key.horizontal"))
     }
 }
 
 struct PasswordQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [PasswordEntity] {
-        let store = try await PassageEnvironment.loadedStore()
-        let known = Set(store.snapshot.entries.map(\.path))
-        return identifiers.filter(known.contains).map(PasswordEntity.init)
+        let manager = try await PassageEnvironment.loadedStores()
+        let showStore = manager.stores.count > 1
+        var out: [PasswordEntity] = []
+        for raw in identifiers {
+            guard let ref = StoreEntryRef.decode(raw, fallbackStoreID: manager.activeStore?.id),
+                let store = manager.store(for: ref.storeID),
+                store.snapshot.entries.contains(ref.entry)
+            else { continue }
+            out.append(PasswordEntity(id: ref.encoded, storeName: showStore ? store.name : nil))
+        }
+        return out
     }
 
     @MainActor
     func entities(matching string: String) async throws -> [PasswordEntity] {
-        try await PassageEnvironment.loadedStore().snapshot.search(string).prefix(50).map { PasswordEntity(id: $0.path) }
+        let manager = try await PassageEnvironment.loadedStores()
+        let showStore = manager.stores.count > 1
+        return manager.searchAll(string).prefix(50).map { store, entry in
+            PasswordEntity(id: StoreEntryRef(storeID: store.id, entry: entry).encoded, storeName: showStore ? store.name : nil)
+        }
     }
 
     @MainActor
     func suggestedEntities() async throws -> [PasswordEntity] {
-        try await PassageEnvironment.loadedStore().snapshot.entries.prefix(50).map { PasswordEntity(id: $0.path) }
+        let manager = try await PassageEnvironment.loadedStores()
+        let showStore = manager.stores.count > 1
+        return manager.allEntries().prefix(50).map { store, entry in
+            PasswordEntity(id: StoreEntryRef(storeID: store.id, entry: entry).encoded, storeName: showStore ? store.name : nil)
+        }
     }
 }
 
@@ -128,15 +154,18 @@ struct PasswordQuery: EntityStringQuery {
 
 struct SyncPasswordsIntent: AppIntent {
     static let title: LocalizedStringResource = "Sync Passwords"
-    static let description = IntentDescription("Pulls changes from the store's git remote and pushes local changes.")
+    static let description = IntentDescription("Pulls changes from your stores' git remotes and pushes local changes.")
     static let supportedModes: IntentModes = .background
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try await PassageEnvironment.loadedStore()
-        guard store.gitConfig != nil else { return .result(dialog: "This store isn't synced with git.") }
-        await store.sync(.user)
-        if let problem = store.syncProblem { return .result(dialog: "Couldn't sync: \(problem)") }
+        let manager = try await PassageEnvironment.loadedStores()
+        guard manager.hasGitStores else { return .result(dialog: "No git-synced stores are configured.") }
+        await manager.syncAll(.user)
+        let problems = manager.stores.compactMap { store in
+            store.syncProblem.map { "\(store.name): \($0)" }
+        }
+        if !problems.isEmpty { return .result(dialog: "Couldn't sync: \(problems.joined(separator: "; "))") }
         return .result(dialog: "Passwords are up to date.")
     }
 }
@@ -184,7 +213,10 @@ struct OpenPasswordIntent: OpenIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        route(.entry(EntryPath(target.id)))
+        let manager = try? await PassageEnvironment.loadedStores()
+        if let ref = StoreEntryRef.decode(target.id, fallbackStoreID: manager?.activeStore?.id) {
+            route(.entry(ref))
+        }
         return .result()
     }
 }
@@ -212,8 +244,11 @@ private func route(_ route: PendingRoute) {
 
 @MainActor
 private func decrypt(_ entity: PasswordEntity) async throws -> Entry {
-    let store = try await PassageEnvironment.loadedStore()
-    let plaintext = try await PassageEnvironment.model.decrypt(store.read(EntryPath(entity.id)))
+    let manager = try await PassageEnvironment.loadedStores()
+    guard let ref = StoreEntryRef.decode(entity.id, fallbackStoreID: manager.activeStore?.id),
+        let store = manager.store(for: ref.storeID)
+    else { throw IntentError.noStore }
+    let plaintext = try await PassageEnvironment.model.decrypt(store.read(ref.entry))
     return Entry(String(decoding: plaintext, as: UTF8.self))
 }
 

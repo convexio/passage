@@ -2,7 +2,7 @@ import GitHubKit
 import SwiftUI
 
 struct GitHubConnectView: View {
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var model: GitHubConnectModel
@@ -153,7 +153,7 @@ struct GitHubConnectView: View {
             VStack(spacing: 16) {
                 ProgressView()
                 Text(message)
-                if let progress = store.cloneProgress, progress.totalObjects > 0 {
+                if let progress = stores.cloneProgress, progress.totalObjects > 0 {
                     ProgressView(value: progress.fraction)
                         .frame(maxWidth: 240)
                 }
@@ -172,7 +172,7 @@ struct GitHubConnectView: View {
     }
 
     private func connect(_ repository: GitHubAPI.Repository) async {
-        if await model.connect(repository, store: store) {
+        if await model.connect(repository, stores: stores) {
             dismiss()
         }
     }

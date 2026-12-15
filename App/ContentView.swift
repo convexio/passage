@@ -2,14 +2,77 @@ import KeyStore
 import SwiftUI
 
 struct ContentView: View {
-    @Environment(StoreModel.self) private var store
+    @Environment(AppModel.self) private var model
+    @Environment(StoreManager.self) private var stores
 
     var body: some View {
-        if store.store == nil {
-            WelcomeView()
-        } else {
-            BrowserView()
+        Group {
+            if let active = stores.activeStore {
+                BrowserView()
+                    .id(active.id)
+                    .environment(active)
+            } else {
+                WelcomeView()
+            }
         }
+        .onChange(of: model.pendingRoute, initial: true) { _, route in
+            if case .entry(let ref) = route, stores.store(for: ref.storeID) != nil, stores.activeStoreID != ref.storeID {
+                stores.select(ref.storeID)
+            }
+        }
+    }
+}
+
+/// Sheet for adding another password store without closing existing ones.
+struct AddStoreSheet: View {
+    @Environment(StoreManager.self) private var stores
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingPicker = false
+    @State private var showingClone = false
+    @State private var showingGitHub = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if AppConfig.gitHubClientID != nil {
+                        Button("Connect GitHub", systemImage: "link") { showingGitHub = true }
+                    }
+                    Button("Clone Git Repository…", systemImage: "arrow.triangle.branch") { showingClone = true }
+                    Button("Open Folder…", systemImage: "folder") { showingPicker = true }
+                } footer: {
+                    Text("You can keep multiple stores open side by side — for example a personal GitHub store and a self-hosted team vault. Your Secure Enclave key works across all of them.")
+                }
+            }
+            .navigationTitle("Add Store")
+            .inlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showingClone, onDismiss: { dismissIfAdded() }) {
+                CloneView()
+            }
+            .sheet(isPresented: $showingGitHub, onDismiss: { dismissIfAdded() }) {
+                if let id = AppConfig.gitHubClientID, let slug = AppConfig.gitHubAppSlug {
+                    GitHubConnectView(clientID: id, appSlug: slug)
+                }
+            }
+            .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result, stores.open(pickedURL: url) != nil {
+                    dismiss()
+                }
+            }
+            .macSheetFrame(minWidth: 420, minHeight: 280)
+            .onAppear { initialCount = stores.stores.count }
+        }
+    }
+
+    @State private var initialCount = -1
+
+    private func dismissIfAdded() {
+        if initialCount >= 0, stores.stores.count > initialCount { dismiss() }
     }
 }
 
@@ -24,7 +87,7 @@ struct WelcomeView: View {
     }
 
     @Environment(AppModel.self) private var model
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(RemoteTransferCoordinator.self) private var remoteTransfer
     @State private var showingPicker = false
     @State private var showingClone = false
@@ -61,7 +124,7 @@ struct WelcomeView: View {
                     Button("Open Folder…", systemImage: "folder") { showingPicker = true }
                     Button("Clone Git Repository…", systemImage: "arrow.triangle.branch") { showingClone = true }
                     Button("Scan Terminal QR…", systemImage: "qrcode.viewfinder") { remoteTransfer.showingScanner = true }
-                    Button("Try Demo Store", systemImage: "play.circle") { store.openDemoStore(using: model) }
+                    Button("Try Demo Store", systemImage: "play.circle") { stores.openDemoStore(using: model) }
                 }
                 Section {
                     NavigationLink {
@@ -105,7 +168,7 @@ struct WelcomeView: View {
                 }
             #endif
             .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.folder]) { result in
-                if case .success(let url) = result { store.open(pickedURL: url) }
+                if case .success(let url) = result { stores.open(pickedURL: url) }
             }
         }
     }
@@ -114,6 +177,6 @@ struct WelcomeView: View {
 #Preview {
     ContentView()
         .environment(AppModel.preview())
-        .environment(StoreModel(defaults: UserDefaults(suiteName: "preview")!, secrets: InMemorySecretStore()))
+        .environment(StoreManager(defaults: UserDefaults(suiteName: "preview")!, secrets: InMemorySecretStore()))
         .environment(RemoteTransferCoordinator())
 }

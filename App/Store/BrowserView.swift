@@ -34,12 +34,14 @@ struct BrowserView: View {
 /// The iPhone layout: folders drill down, entries push onto the stack.
 struct StackBrowserView: View {
     @Environment(AppModel.self) private var model
+    @Environment(StoreManager.self) private var stores
     @Environment(StoreModel.self) private var store
     @Environment(RemoteTransferCoordinator.self) private var remoteTransfer
     @State private var path = NavigationPath()
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var focusSearchWhenActive = false
+    @State private var addingStore = false
     @Environment(\.scenePhase) private var scenePhase
 
     private func focusSearchIfActive() {
@@ -70,6 +72,23 @@ struct StackBrowserView: View {
                 }
                 ToolbarItem(placement: .automatic) {
                     Menu("More", systemImage: "ellipsis") {
+                        if stores.stores.count > 1 {
+                            Menu("Switch Store", systemImage: "tray.2") {
+                                ForEach(stores.stores) { candidate in
+                                    Button {
+                                        stores.select(candidate.id)
+                                    } label: {
+                                        if candidate.id == store.id {
+                                            Label(candidate.name, systemImage: "checkmark")
+                                        } else {
+                                            Text(candidate.name)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Button("Add Store…", systemImage: "plus.rectangle.on.folder") { addingStore = true }
+                        Divider()
                         Button("Security Audit", systemImage: "checkmark.shield") { path.append(Route.audit) }
                         Button("Keys", systemImage: "key") { path.append(Route.keys) }
                         Button("Decrypt a File", systemImage: "doc.badge.ellipsis") { path.append(Route.decryptFile) }
@@ -77,14 +96,17 @@ struct StackBrowserView: View {
                     }
                 }
             }
+            .sheet(isPresented: $addingStore) { AddStoreSheet() }
             .onChange(of: model.pendingRoute, initial: true) { _, route in
                 guard let route else { return }
-                model.pendingRoute = nil
                 switch route {
-                case .entry(let entry):
+                case .entry(let ref):
+                    guard ref.storeID == store.id else { return }
+                    model.pendingRoute = nil
                     path = NavigationPath()
-                    path.append(Route.entry(entry))
+                    path.append(Route.entry(ref.entry))
                 case .search:
+                    model.pendingRoute = nil
                     path = NavigationPath()
                     focusSearchWhenActive = true
                     focusSearchIfActive()
@@ -118,6 +140,7 @@ struct StackBrowserView: View {
     /// The AutoFill extension's picker, hosted in the app for screenshots. `target` is a
     /// service URL, `passkey:<rp>` or `select:<entry>`.
     struct DebugAutoFillSheet: ViewModifier {
+        @Environment(StoreManager.self) private var stores
         @Binding var target: String?
 
         func body(content: Content) -> some View {
@@ -126,7 +149,11 @@ struct StackBrowserView: View {
                 let kind: PickerKind = target.hasPrefix("passkey:")
                     ? .passkey(PasskeyRequest(relyingParty: String(target.dropFirst(8)), clientDataHash: Data(count: 32), allowedCredentials: []))
                     : .password
-                let select = target.hasPrefix("select:") ? EntryPath(String(target.dropFirst(7))) : nil
+                let select: StoreEntryRef? = if target.hasPrefix("select:"), let id = stores.activeStore?.id {
+                    StoreEntryRef(storeID: id, entry: EntryPath(String(target.dropFirst(7))))
+                } else {
+                    nil
+                }
                 CredentialPickerView(
                     kind: kind, services: select == nil ? [target] : [], autoSelect: select, cancel: { self.target = nil },
                     complete: { _ in self.target = nil })

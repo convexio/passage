@@ -47,7 +47,7 @@ struct RemoteTransferSheet: View {
     let qr: QRPayload
 
     @Environment(AppModel.self) private var model
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.dismiss) private var dismiss
 
     private enum Phase {
@@ -58,6 +58,7 @@ struct RemoteTransferSheet: View {
 
     @State private var phase: Phase = .loading
     @State private var cloneRemote: String?
+    @State private var storeCountBeforeClone = 0
     private let client = RelayClient()
 
     var body: some View {
@@ -88,6 +89,7 @@ struct RemoteTransferSheet: View {
                     RemoteSendView(qr: qr, session: session, client: client)
                 case .pair:
                     PairDeviceView(qr: qr, session: session, client: client) { remote in
+                        storeCountBeforeClone = stores.stores.count
                         cloneRemote = remote
                     }
                 }
@@ -129,7 +131,7 @@ struct RemoteTransferSheet: View {
                 set: { if !$0 { cloneRemote = nil } }
             ),
             onDismiss: {
-                if store.store != nil { dismiss() }
+                if stores.stores.count > storeCountBeforeClone { dismiss() }
             }
         ) {
             if let remote = cloneRemote {
@@ -192,7 +194,7 @@ private struct RemoteSendView: View {
     let client: RelayClient
 
     @Environment(AppModel.self) private var model
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.dismiss) private var dismiss
 
     enum FieldChoice: Hashable, Identifiable {
@@ -230,7 +232,7 @@ private struct RemoteSendView: View {
     }
 
     @State private var searchText: String
-    @State private var selectedEntry: EntryPath?
+    @State private var selectedEntry: StoreEntryRef?
     @State private var selectedField: FieldChoice
     @State private var decryptedEntry: Entry?
     @State private var isUnlocking = false
@@ -259,9 +261,10 @@ private struct RemoteSendView: View {
         return .password
     }
 
-    private var filteredEntries: [EntryPath] {
+    private var filteredEntries: [StoreEntryRef] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? store.snapshot.entries : store.snapshot.search(trimmed)
+        let pairs = trimmed.isEmpty ? stores.allEntries() : stores.searchAll(trimmed)
+        return pairs.map { StoreEntryRef(storeID: $0.store.id, entry: $0.entry) }
     }
 
     private var availableFields: [FieldChoice] {
@@ -312,7 +315,7 @@ private struct RemoteSendView: View {
                             Text("Sent to your terminal.")
                         }
                     }
-                } else if store.store == nil {
+                } else if stores.stores.isEmpty {
                     ContentUnavailableView(
                         "No Password Store",
                         systemImage: "tray",
@@ -380,26 +383,29 @@ private struct RemoteSendView: View {
                     Text("No matching passwords.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(matches.prefix(50)) { entry in
+                    let showStore = stores.stores.count > 1
+                    ForEach(matches.prefix(50)) { ref in
+                        let storeName = showStore ? stores.store(for: ref.storeID)?.name : nil
+                        let subtitleParts = [storeName, ref.entry.folder.isEmpty ? nil : ref.entry.folder].compactMap { $0 }
                         Button {
-                            if selectedEntry != entry {
-                                selectedEntry = entry
+                            if selectedEntry != ref {
+                                selectedEntry = ref
                                 decryptedEntry = nil
                                 error = nil
                             }
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.name)
+                                    Text(ref.entry.name)
                                         .foregroundStyle(.primary)
-                                    if !entry.folder.isEmpty {
-                                        Text(entry.folder)
+                                    if !subtitleParts.isEmpty {
+                                        Text(subtitleParts.joined(separator: " · "))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
-                                if selectedEntry == entry {
+                                if selectedEntry == ref {
                                     Image(systemName: "checkmark")
                                         .foregroundStyle(.tint)
                                         .fontWeight(.semibold)
@@ -447,7 +453,7 @@ private struct RemoteSendView: View {
                 } header: {
                     Text("Field")
                 } footer: {
-                    Text("Sends only this field of “\(selectedEntry.path)”.")
+                    Text("Sends only this field of “\(selectedEntry.entry.path)”.")
                 }
 
                 Section {
@@ -484,12 +490,13 @@ private struct RemoteSendView: View {
         .groupedFormStyle()
     }
 
-    private func unlockFields(for entryPath: EntryPath) async {
+    private func unlockFields(for ref: StoreEntryRef) async {
+        guard let store = stores.store(for: ref.storeID) else { return }
         isUnlocking = true
         error = nil
         defer { isUnlocking = false }
         do {
-            let ciphertext = try await store.read(entryPath)
+            let ciphertext = try await store.read(ref.entry)
             let (plaintext, _) = try await model.decryptVerifying(ciphertext)
             let parsed = Entry(String(decoding: plaintext, as: UTF8.self))
             decryptedEntry = parsed
@@ -499,7 +506,9 @@ private struct RemoteSendView: View {
         }
     }
 
-    private func send(entry entryPath: EntryPath) async {
+    private func send(entry ref: StoreEntryRef) async {
+        guard let store = stores.store(for: ref.storeID) else { return }
+        let entryPath = ref.entry
         isSending = true
         error = nil
         defer { isSending = false }
@@ -573,15 +582,21 @@ private struct PairDeviceView: View {
     let onClone: (String) -> Void
 
     @Environment(AppModel.self) private var model
-    @Environment(StoreModel.self) private var store
+    @Environment(StoreManager.self) private var stores
     @Environment(\.dismiss) private var dismiss
 
+    @State private var selectedStoreID: UUID?
     @State private var phoneStoreMode: String?
     @State private var isWorking = false
     @State private var reencryptProgress: (done: Int, total: Int)?
     @State private var flowAComplete = false
     @State private var flowBResult: (reencrypted: Int, pushed: Bool)?
     @State private var error: String?
+
+    private var targetStore: StoreModel? {
+        if let selectedStoreID, let match = stores.store(for: selectedStoreID) { return match }
+        return stores.activeStore
+    }
 
     private var meta: CliMeta? { session.cliMeta }
 
@@ -595,8 +610,8 @@ private struct PairDeviceView: View {
                         flowBCompleteView(meta: meta, result: result)
                     } else if meta.hasStore {
                         flowAView(meta: meta)
-                    } else if store.store != nil {
-                        flowBView(meta: meta)
+                    } else if let store = targetStore {
+                        flowBView(meta: meta, store: store)
                     } else {
                         ContentUnavailableView(
                             "Set Up a Store First",
@@ -627,8 +642,8 @@ private struct PairDeviceView: View {
                     }
                 }
             }
-            .task {
-                if store.store != nil {
+            .task(id: targetStore?.id) {
+                if let store = targetStore {
                     phoneStoreMode = await store.storeMode()
                 }
             }
@@ -713,21 +728,23 @@ private struct PairDeviceView: View {
     }
 
     private func flowACompleteView(meta: CliMeta) -> some View {
-        ContentUnavailableView {
+        let remote = meta.gitRemote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let alreadyCloned = !remote.isEmpty && stores.stores.contains { $0.gitConfig?.remote == remote }
+        return ContentUnavailableView {
             Label("Device Key Sent", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
         } description: {
-            if store.store == nil, let gitRemote = meta.gitRemote, !gitRemote.isEmpty {
-                Text("Sent to \(meta.hostname). Once your computer adds this device and pushes, clone your store here:\n\n\(gitRemote)")
+            if !remote.isEmpty, !alreadyCloned {
+                Text("Sent to \(meta.hostname). Once your computer adds this device and pushes, clone the store here:\n\n\(remote)")
             } else {
                 Text("Sent to \(meta.hostname). Finish adding this device and re-encrypting in your terminal, then sync Passage.")
             }
         } actions: {
-            if store.store == nil, let gitRemote = meta.gitRemote, !gitRemote.isEmpty {
+            if !remote.isEmpty, !alreadyCloned {
                 Button {
-                    onClone(gitRemote)
+                    onClone(remote)
                 } label: {
-                    Label("Clone \(StoreModel.displayName(forRemote: gitRemote))", systemImage: "arrow.triangle.branch")
+                    Label("Clone \(StoreModel.displayName(forRemote: remote))", systemImage: "arrow.triangle.branch")
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -737,7 +754,7 @@ private struct PairDeviceView: View {
 
     // MARK: Flow B — Phone has store, Phone adds Desktop, re-encrypts & pushes
 
-    private func flowBView(meta: CliMeta) -> some View {
+    private func flowBView(meta: CliMeta, store: StoreModel) -> some View {
         let mode = phoneStoreMode ?? "pq"
         let candidate = mode == "classic" ? meta.candidateClassic : meta.candidatePq
 
@@ -747,7 +764,16 @@ private struct PairDeviceView: View {
             }
 
             Section {
-                LabeledContent("Store", value: store.name)
+                if stores.stores.count > 1 {
+                    Picker("Store", selection: Binding(get: { selectedStoreID ?? store.id }, set: { selectedStoreID = $0 })) {
+                        ForEach(stores.stores) { candidateStore in
+                            Text(candidateStore.name).tag(candidateStore.id)
+                        }
+                    }
+                    .disabled(isWorking)
+                } else {
+                    LabeledContent("Store", value: store.name)
+                }
                 LabeledContent("Store Mode", value: mode == "classic" ? "Classic" : "Post-Quantum")
                 LabeledContent("Entries to Re-encrypt", value: "\(store.snapshot.entries.count)")
                 if let candidate {
@@ -780,7 +806,7 @@ private struct PairDeviceView: View {
             if let candidate {
                 Section {
                     Button {
-                        Task { await addDesktopAndReencrypt(candidate: candidate, mode: mode, meta: meta) }
+                        Task { await addDesktopAndReencrypt(candidate: candidate, mode: mode, meta: meta, store: store) }
                     } label: {
                         HStack {
                             Spacer()
@@ -824,7 +850,7 @@ private struct PairDeviceView: View {
             Label("\(meta.hostname) Paired", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
         } description: {
-            if !result.pushed, store.gitConfig != nil {
+            if !result.pushed, targetStore?.gitConfig != nil {
                 Text("Added \(meta.hostname) and re-encrypted \(result.reencrypted) entries locally, but pushing to the remote failed. Sync Passage once you're back online.")
             } else {
                 Text("Added \(meta.hostname) as a recipient and re-encrypted \(result.reencrypted) entries.")
@@ -871,7 +897,7 @@ private struct PairDeviceView: View {
         }
     }
 
-    private func addDesktopAndReencrypt(candidate: String, mode: String, meta: CliMeta) async {
+    private func addDesktopAndReencrypt(candidate: String, mode: String, meta: CliMeta, store: StoreModel) async {
         isWorking = true
         error = nil
         reencryptProgress = (0, store.snapshot.entries.count)
