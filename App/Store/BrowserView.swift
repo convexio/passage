@@ -88,6 +88,10 @@ struct StackBrowserView: View {
                             }
                         }
                         Button("Add Store…", systemImage: "plus.rectangle.on.folder") { addingStore = true }
+                        Toggle("Hide Unreadable Entries", systemImage: "eye.slash", isOn: Binding(
+                            get: { model.hideUnreadableEntries },
+                            set: { model.hideUnreadableEntries = $0 }
+                        ))
                         Divider()
                         Button("Security Audit", systemImage: "checkmark.shield") { path.append(Route.audit) }
                         Button("Keys", systemImage: "key") { path.append(Route.keys) }
@@ -190,6 +194,7 @@ struct StackBrowserView: View {
 #endif
 
 struct FolderView: View {
+    @Environment(AppModel.self) private var model
     @Environment(StoreModel.self) private var store
     let folder: String
     /// Non-empty: show search results across the store instead of the folder.
@@ -201,9 +206,19 @@ struct FolderView: View {
         @State private var settingUp = false
     #endif
 
+    private func folderHasVisibleEntries(_ path: String) -> Bool {
+        guard model.hideUnreadableEntries else { return true }
+        let prefix = path + "/"
+        return store.visibleEntries(hidingUnreadable: true).contains { $0.path.hasPrefix(prefix) }
+    }
+
     var body: some View {
-        let contents = store.snapshot.contents(of: folder)
-        let results = query.isEmpty ? [] : store.snapshot.search(query)
+        let rawContents = store.snapshot.contents(of: folder)
+        let folders = rawContents.folders.filter(folderHasVisibleEntries)
+        let entries = model.hideUnreadableEntries ? rawContents.entries.filter { !store.isUnreadable($0) } : rawContents.entries
+        let results: [EntryPath] = query.isEmpty
+            ? []
+            : store.snapshot.search(query).filter { !model.hideUnreadableEntries || !store.isUnreadable($0) }
         List {
             if !query.isEmpty {
                 ForEach(results) { SearchResultRow(entry: $0) }
@@ -214,12 +229,12 @@ struct FolderView: View {
                     SetUpStoreSection(settingUp: $settingUp)
                     RecipientStatusSection()
                 }
-                ForEach(contents.folders, id: \.self) { f in
+                ForEach(folders, id: \.self) { f in
                     NavigationLink(value: Route.folder(f)) {
                         Label(EntryPath(f).name, systemImage: "folder")
                     }
                 }
-                ForEach(contents.entries) { entry in
+                ForEach(entries) { entry in
                     NavigationLink(value: Route.entry(entry)) { EntryLabel(entry: entry, title: entry.name) }
                 }
             }
@@ -227,7 +242,7 @@ struct FolderView: View {
         .overlay {
             if !query.isEmpty {
                 if results.isEmpty { ContentUnavailableView.search(text: query) }
-            } else if contents.folders.isEmpty && contents.entries.isEmpty && !store.isLoading && !(folder.isEmpty && store.needsSetup) {
+            } else if folders.isEmpty && entries.isEmpty && !store.isLoading && !(folder.isEmpty && store.needsSetup) {
                 ContentUnavailableView(
                     "No Passwords", systemImage: "tray",
                     description: Text("This folder is empty."))

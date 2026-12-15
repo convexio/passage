@@ -264,22 +264,40 @@ extension LocalStore {
         return folders.sorted()
     }
 
-    /// Appends a recipient to every `.age-recipients` that doesn't list it yet. `choose` picks
+    /// Appends a recipient to `.age-recipients` files that don't list it yet. When `folder` is
+    /// nil, every `.age-recipients` in the store is updated; when non-nil (`""` for root or a
+    /// relative subfolder path), only that folder's `.age-recipients` is touched. `choose` picks
     /// the form to add given a file's existing recipients (age can't mix post-quantum and
     /// classic recipients in one file); `present` are all forms of the same key, so a file
     /// that already has any of them is left alone. Returns the folders that changed.
     public func addRecipient(
-        present: Set<String>, comment: String, choose: @Sendable ([any AgeRecipient]) -> String
+        present: Set<String>, comment: String, folder targetFolder: String? = nil, choose: @Sendable ([any AgeRecipient]) -> String
     ) async throws -> [String] {
+        let targets: [String]
+        if let targetFolder {
+            let normalized = targetFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            targets = [normalized]
+        } else {
+            targets = recipientsFiles()
+        }
         var changed: [String] = []
-        for folder in recipientsFiles() {
-            let url = (folder.isEmpty ? root : root.appending(path: folder, directoryHint: .isDirectory)).appending(path: ".age-recipients")
-            let text = try await coordinated(reading: url) { try String(contentsOf: $0, encoding: .utf8) }
+        for folder in targets {
+            let dir = folder.isEmpty ? root : root.appending(path: folder, directoryHint: .isDirectory)
+            let url = dir.appending(path: ".age-recipients")
+            let text: String
+            if FileManager.default.fileExists(atPath: url.path) {
+                text = try await coordinated(reading: url) { try String(contentsOf: $0, encoding: .utf8) }
+            } else {
+                text = ""
+            }
             let existing = try RecipientParser.parseFile(text)
             guard existing.allSatisfy({ !present.contains($0.encoded) }) else { continue }
             let line = choose(existing)
             let updated = (text.hasSuffix("\n") || text.isEmpty ? text : text + "\n") + "# \(comment)\n\(line)\n"
-            try await coordinated(writing: url) { try Data(updated.utf8).write(to: $0, options: .atomic) }
+            try await coordinated(writing: url) { url in
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(updated.utf8).write(to: url, options: .atomic)
+            }
             changed.append(folder)
         }
         return changed

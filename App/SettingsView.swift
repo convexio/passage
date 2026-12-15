@@ -10,6 +10,11 @@ struct SettingsView: View {
     @State private var removingDeployKey: (storeID: UUID, link: GitStoreConfig.GitHubLink)?
     @State private var renamingStore: StoreModel?
     @State private var renameText = ""
+    @State private var editingAuthorStore: StoreModel?
+    @State private var authorNameText = ""
+    @State private var authorEmailText = ""
+    @State private var reencryptingStoreID: UUID?
+    @State private var reencryptMessages: [UUID: String] = [:]
     @State private var addingStore = false
     @State private var sshKey: String?
     @State private var autoFillStatus: String?
@@ -34,8 +39,9 @@ struct SettingsView: View {
                 Picker("Clear Clipboard", selection: $model.clipboardSeconds) {
                     ForEach([15, 30, 60, 120], id: \.self) { Text(Duration.seconds($0), format: .units(allowed: [.seconds, .minutes])).tag($0) }
                 }
+                Toggle("Hide Unreadable Entries", isOn: $model.hideUnreadableEntries)
             } footer: {
-                Text("Copied passwords stay on this device only and are removed after this time.")
+                Text("Copied passwords stay on this device only and are removed after this time. Hiding unreadable entries filters out team subfolders not encrypted to your keys.")
             }
 
             #if os(macOS)
@@ -112,6 +118,18 @@ struct SettingsView: View {
         } message: { _ in
             Text("Leave empty to use the repository or folder name.")
         }
+        .alert(
+            "Git Commit Author",
+            isPresented: Binding(get: { editingAuthorStore != nil }, set: { if !$0 { editingAuthorStore = nil } }),
+            presenting: editingAuthorStore
+        ) { target in
+            TextField("Full Name", text: $authorNameText)
+            TextField("Email Address", text: $authorEmailText)
+            Button("Save") { stores.updateGitAuthor(for: target.id, name: authorNameText, email: authorEmailText) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Used as the Git commit author for this store. Leave empty to use the default device identity.")
+        }
         .confirmationDialog(
             "Close \(closingStore?.name ?? "Store")?",
             isPresented: Binding(get: { closingStore != nil }, set: { if !$0 { closingStore = nil } }),
@@ -166,6 +184,23 @@ struct SettingsView: View {
                 LabeledContent("Folder", value: store.store?.root.lastPathComponent ?? store.name)
             }
             LabeledContent("Entries", value: store.snapshot.entries.count, format: .number)
+            if let git = store.gitConfig {
+                Button("Git Commit Author…", systemImage: "person.text.rectangle") {
+                    authorNameText = git.authorName ?? ""
+                    authorEmailText = git.authorEmail ?? ""
+                    editingAuthorStore = store
+                }
+            }
+            Button(
+                reencryptingStoreID == store.id ? "Re-encrypting…" : "Re-encrypt Store",
+                systemImage: "arrow.triangle.2.circlepath.circle"
+            ) {
+                Task { await reencrypt(store) }
+            }
+            .disabled(reencryptingStoreID != nil)
+            if let msg = reencryptMessages[store.id] {
+                Text(msg).font(.caption).foregroundStyle(.secondary)
+            }
             Button("Rename…", systemImage: "pencil") {
                 renameText = store.customName ?? store.name
                 renamingStore = store
@@ -188,13 +223,40 @@ struct SettingsView: View {
             }
         }
     }
+
+    private func reencrypt(_ store: StoreModel) async {
+        reencryptingStoreID = store.id
+        reencryptMessages[store.id] = nil
+        defer { reencryptingStoreID = nil }
+        do {
+            let result = try await store.reencryptAll(using: model)
+            reencryptMessages[store.id] = result.pushed
+                ? String(localized: "Re-encrypted \(result.reencrypted) entries and synced.")
+                : String(localized: "Re-encrypted \(result.reencrypted) entries locally.")
+        } catch {
+            reencryptMessages[store.id] = error.localizedDescription
+        }
+    }
 }
 
 struct KnownHostsView: View {
     @Environment(StoreManager.self) private var stores
 
+    private var managedKeys: [HostKey] {
+        ManagedPreferences.current.pinnedSSHHostKeys.sorted { $0.host < $1.host }
+    }
+
     var body: some View {
         List {
+            if !managedKeys.isEmpty {
+                Section {
+                    ForEach(managedKeys, id: \.self) { HostKeyRow(key: $0) }
+                } header: {
+                    Text("Managed (MDM)")
+                } footer: {
+                    Text("Pinned by your organization's configuration profile.")
+                }
+            }
             Section("Trusted") {
                 ForEach(stores.knownHosts.keys.sorted { $0.host < $1.host }, id: \.self) { key in
                     HostKeyRow(key: key)

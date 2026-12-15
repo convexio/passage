@@ -71,6 +71,10 @@ struct SplitBrowserView: View {
                     ToolbarItem(placement: .automatic) {
                         Menu("More", systemImage: "ellipsis") {
                             Button("Add Store…", systemImage: "plus.rectangle.on.folder") { sheet = .addStore }
+                            Toggle("Hide Unreadable Entries", systemImage: "eye.slash", isOn: Binding(
+                                get: { model.hideUnreadableEntries },
+                                set: { model.hideUnreadableEntries = $0 }
+                            ))
                             Divider()
                             Button("Security Audit", systemImage: "checkmark.shield") { sheet = .audit }
                             Button("Keys", systemImage: "key") { sheet = .keys }
@@ -212,6 +216,7 @@ struct SplitBrowserView: View {
 
 /// All Passwords, store switcher (when multiple stores are open), and the folder tree.
 private struct FolderSidebar: View {
+    @Environment(AppModel.self) private var model
     @Environment(StoreManager.self) private var stores
     @Environment(StoreModel.self) private var store
     @Binding var selection: SplitBrowserView.SidebarItem?
@@ -223,9 +228,19 @@ private struct FolderSidebar: View {
         var name: String { EntryPath(path).name }
     }
 
+    private var visibleEntries: [EntryPath] {
+        store.visibleEntries(hidingUnreadable: model.hideUnreadableEntries)
+    }
+
     private var tree: [Node] {
+        let visible = model.hideUnreadableEntries ? visibleEntries : []
+        func hasVisible(_ folder: String) -> Bool {
+            guard model.hideUnreadableEntries else { return true }
+            let prefix = folder + "/"
+            return visible.contains { $0.path.hasPrefix(prefix) }
+        }
         func nodes(in folder: String) -> [Node]? {
-            let subfolders = store.snapshot.contents(of: folder).folders
+            let subfolders = store.snapshot.contents(of: folder).folders.filter(hasVisible)
             guard !subfolders.isEmpty else { return nil }
             return subfolders.map { Node(path: $0, children: nodes(in: $0)) }
         }
@@ -255,12 +270,12 @@ private struct FolderSidebar: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .badge(candidate.snapshot.entries.count)
+                        .badge(candidate.visibleEntries(hidingUnreadable: model.hideUnreadableEntries).count)
                     }
                 }
             }
             Label("All Passwords", systemImage: "key.horizontal")
-                .badge(store.snapshot.entries.count)
+                .badge(visibleEntries.count)
                 .tag(SplitBrowserView.SidebarItem.all)
             if !tree.isEmpty {
                 Section("Folders") {
@@ -291,6 +306,7 @@ private struct FolderSidebar: View {
 
 /// The passwords in a folder (and its subfolders), or search results across the store.
 private struct EntryListColumn: View {
+    @Environment(AppModel.self) private var model
     @Environment(StoreModel.self) private var store
     let scope: SplitBrowserView.SidebarItem
     let query: String
@@ -304,9 +320,15 @@ private struct EntryListColumn: View {
     }
 
     private var entries: [EntryPath] {
-        if !query.isEmpty { return store.snapshot.search(query) }
-        guard !folder.isEmpty else { return store.snapshot.entries }
-        return store.snapshot.entries.filter { $0.path.hasPrefix(folder + "/") }
+        let base: [EntryPath] = if !query.isEmpty {
+            store.snapshot.search(query)
+        } else if folder.isEmpty {
+            store.snapshot.entries
+        } else {
+            store.snapshot.entries.filter { $0.path.hasPrefix(folder + "/") }
+        }
+        guard model.hideUnreadableEntries else { return base }
+        return base.filter { !store.isUnreadable($0) }
     }
 
     private var title: String {

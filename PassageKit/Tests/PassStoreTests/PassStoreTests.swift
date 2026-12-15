@@ -653,3 +653,45 @@ extension NewStoreTests {
         #expect(entry.url == "https://bank.example")
     }
 }
+
+@Suite struct TeamVaultHardeningTests {
+    @Test func addRecipientScopedToFolderLeavesOtherSubfoldersUntouched() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "scoped-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let ops = root.appending(path: "ops", directoryHint: .isDirectory)
+        let team = root.appending(path: "team", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: ops, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: team, withIntermediateDirectories: true)
+
+        let admin = try HybridIdentity()
+        let member = try HybridIdentity()
+        try Data((admin.recipient.encoded + "\n").utf8).write(to: root.appending(path: ".age-recipients"))
+        try Data((admin.recipient.encoded + "\n").utf8).write(to: ops.appending(path: ".age-recipients"))
+        try Data((admin.recipient.encoded + "\n").utf8).write(to: team.appending(path: ".age-recipients"))
+
+        let store = LocalStore(root: root)
+        let changed = try await store.addRecipient(
+            present: [member.recipient.encoded], comment: "Team Member", folder: "team"
+        ) { _ in member.recipient.encoded }
+
+        #expect(changed == ["team"])
+        let teamRecips = try await store.recipients(for: EntryPath("team/entry")).map(\.encoded)
+        let opsRecips = try await store.recipients(for: EntryPath("ops/entry")).map(\.encoded)
+        let rootRecips = try await store.recipients(for: EntryPath("root-entry")).map(\.encoded)
+        #expect(teamRecips.contains(member.recipient.encoded))
+        #expect(!opsRecips.contains(member.recipient.encoded))
+        #expect(!rootRecips.contains(member.recipient.encoded))
+    }
+
+    @Test func otpNormalizeInputAcceptsURIAndBareBase32Secret() {
+        let full = "otpauth://totp/Convexio:admin?secret=JBSWY3DPEHPK3PXP&issuer=Convexio"
+        #expect(OTP.normalizeInput(full) == full)
+
+        let bare = OTP.normalizeInput("jbsw y3dp-ehpk 3pxp", label: "GitHub")
+        #expect(bare == "otpauth://totp/GitHub?secret=JBSWY3DPEHPK3PXP")
+        #expect(bare.flatMap(OTP.init(uri:)) != nil)
+
+        #expect(OTP.normalizeInput("too-short") == nil)
+        #expect(OTP.normalizeInput("otpauth://totp/broken") == nil)
+        #expect(OTP.normalizeInput("not!base32!chars!at!all") == nil)
+    }
+}

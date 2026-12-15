@@ -38,7 +38,10 @@ struct MenuBarQuickView: View {
     @FocusState private var searchFocused: Bool
 
     private var matches: [StoreEntryRef] {
-        stores.searchAll(query).prefix(12).map { StoreEntryRef(storeID: $0.store.id, entry: $0.entry) }
+        stores.searchAll(query)
+            .filter { !model.hideUnreadableEntries || !$0.store.isUnreadable($0.entry) }
+            .prefix(12)
+            .map { StoreEntryRef(storeID: $0.store.id, entry: $0.entry) }
     }
 
     var body: some View {

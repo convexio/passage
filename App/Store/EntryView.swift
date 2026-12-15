@@ -366,6 +366,11 @@ private struct OTPRow: View {
                             .foregroundStyle(.primary)
                             .contentTransition(.numericText())
                             .privacySensitive()
+                        if case .hotp(let counter) = otp.kind {
+                            Text("HOTP counter \(counter) (read-only)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     if let remaining = otp.secondsRemaining(at: context.date), let period = otp.period {

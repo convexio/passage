@@ -70,6 +70,11 @@ final class AppModel {
         }
     }
 
+    /// Hides entries this device can't decrypt (useful in shared team repos with restricted subfolders).
+    var hideUnreadableEntries: Bool {
+        didSet { defaults.set(hideUnreadableEntries, forKey: "hideUnreadableEntries") }
+    }
+
     #if os(macOS)
         /// Sets `NSWindow.sharingType = .none` so screen sharing and recordings can't capture secrets.
         var hideFromScreenCapture: Bool {
@@ -92,6 +97,7 @@ final class AppModel {
         sessions = UnlockSessionManager(policy: option.policy)
         unlockOption = option
         clipboardSeconds = defaults.object(forKey: "clipboardSeconds") as? Int ?? 30
+        hideUnreadableEntries = defaults.bool(forKey: "hideUnreadableEntries")
         #if os(macOS)
             hideFromScreenCapture = defaults.object(forKey: "hideFromScreenCapture") as? Bool ?? true
             showMenuBarExtra = defaults.object(forKey: "showMenuBarExtra") as? Bool ?? true

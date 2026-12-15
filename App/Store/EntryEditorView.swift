@@ -115,7 +115,7 @@ struct EntryEditorView: View {
                 }
 
                 Section {
-                    TextField("otpauth://totp/…", text: Binding(get: { draft.otpURI ?? "" }, set: { draft.otpURI = $0.isEmpty ? nil : $0 }))
+                    TextField("otpauth://totp/… or Base32 secret", text: Binding(get: { draft.otpURI ?? "" }, set: { draft.otpURI = $0.isEmpty ? nil : $0 }))
                         .noAutocapitalization()
                         .autocorrectionDisabled()
                         .font(.caption.monospaced())
@@ -123,8 +123,14 @@ struct EntryEditorView: View {
                 } header: {
                     Text("One-Time Code")
                 } footer: {
-                    if let uri = draft.otpURI, !uri.isEmpty, OTP(uri: uri) == nil {
-                        Text("Not a valid otpauth:// URI.").foregroundStyle(.red)
+                    if let raw = draft.otpURI, !raw.isEmpty {
+                        if OTP(uri: raw) != nil {
+                            EmptyView()
+                        } else if OTP.normalizeInput(raw, label: otpLabel) != nil {
+                            Text("Recognized as a TOTP secret (will save as otpauth://totp/…).")
+                        } else {
+                            Text("Enter an otpauth:// URI or a Base32 setup secret.").foregroundStyle(.red)
+                        }
                     }
                 }
 
@@ -180,16 +186,27 @@ struct EntryEditorView: View {
         }
     }
 
+    private var otpLabel: String {
+        let name = EntryPath(trimmedPath).name
+        let user = draft.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, !user.isEmpty { return "\(name):\(user)" }
+        return !name.isEmpty ? name : user
+    }
+
     private func save() async {
         saving = true
         error = nil
         defer { saving = false }
         let target = EntryPath(trimmedPath)
+        var finalDraft = draft
+        if let raw = finalDraft.otpURI, !raw.isEmpty, let normalized = OTP.normalizeInput(raw, label: otpLabel) {
+            finalDraft.otpURI = normalized
+        }
         do {
             if case .edit(let original, _) = mode, original != target {
-                try await store.rename(original, to: target, text: draft.text)
+                try await store.rename(original, to: target, text: finalDraft.text)
             } else {
-                try await store.save(target, text: draft.text, isNew: isNew)
+                try await store.save(target, text: finalDraft.text, isNew: isNew)
             }
             onSaved(target)
             dismiss()

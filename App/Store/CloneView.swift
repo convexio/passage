@@ -10,14 +10,19 @@ struct CloneView: View {
     @State private var displayName = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var useDedicatedSSHKey = false
+    @State private var dedicatedSSHKeyName: String?
     @State private var error: String?
     @State private var cloning = false
     @State private var hostToTrust: HostKey?
     @State private var publicKey: String?
     @State private var scanning = false
+    @State private var didClone = false
 
-    init(remote: String = "") {
+    init(remote: String = "", branch: String = "", displayName: String = "") {
         _remote = State(initialValue: remote)
+        _branch = State(initialValue: branch)
+        _displayName = State(initialValue: displayName)
     }
 
     private var trimmedRemote: String { remote.trimmingCharacters(in: .whitespaces) }
@@ -108,14 +113,30 @@ struct CloneView: View {
             } message: { key in
                 Text("This is the first connection to \(key.host). Check that its \(key.algorithm) key fingerprint matches what the server's operator publishes:\n\n\(key.fingerprint)")
             }
-            .task(id: isSSH) {
-                if isSSH { publicKey = try? stores.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment) }
+            .task(id: "\(isSSH)-\(useDedicatedSSHKey)") {
+                guard isSSH else { return }
+                if useDedicatedSSHKey {
+                    if let existing = dedicatedSSHKeyName, let key = try? stores.sshKey(named: existing) {
+                        publicKey = try? key.publicKeyLine(comment: DeviceInfo.sshComment)
+                    } else if let created = try? stores.newStoreSSHKey() {
+                        dedicatedSSHKeyName = created.name
+                        publicKey = try? created.key.publicKeyLine(comment: DeviceInfo.sshComment)
+                    }
+                } else {
+                    publicKey = try? stores.deviceSSHKey().publicKeyLine(comment: DeviceInfo.sshComment)
+                }
+            }
+            .onDisappear {
+                if !didClone, let name = dedicatedSSHKeyName {
+                    stores.deleteSSHKey(named: name)
+                }
             }
         }
     }
 
     private var sshKeySection: some View {
         Section {
+            Toggle("Dedicated Key for This Store", isOn: $useDedicatedSSHKey)
             if let publicKey {
                 Text(publicKey)
                     .font(.caption.monospaced())
@@ -135,9 +156,11 @@ struct CloneView: View {
                 }
             }
         } header: {
-            Text("This Device's SSH Key")
+            Text(useDedicatedSSHKey ? "Dedicated Store SSH Key" : "This Device's SSH Key")
         } footer: {
-            Text("The key lives in the Secure Enclave and can't be copied off this device. Add the public key to the server. On GitHub, a deploy key with write access limits it to this one repository; the button copies the key and opens the page.")
+            Text(useDedicatedSSHKey
+                ? "A separate Secure Enclave key used only for this repository — ideal for a repository deploy key."
+                : "The key lives in the Secure Enclave and can't be copied off this device. Add the public key to your Forgejo/GitHub account or enable a dedicated key for repo-scoped deploy keys.")
         }
     }
 
@@ -148,10 +171,13 @@ struct CloneView: View {
         do {
             let trimmedBranch = branch.trimmingCharacters(in: .whitespaces)
             let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let keyName = isSSH && useDedicatedSSHKey ? dedicatedSSHKeyName : nil
             try await stores.clone(
                 remote: trimmedRemote, branch: trimmedBranch.isEmpty ? nil : trimmedBranch,
                 username: username.trimmingCharacters(in: .whitespaces), password: password,
+                sshKeyName: keyName,
                 customName: trimmedName.isEmpty ? nil : trimmedName)
+            didClone = true
             dismiss()
         } catch let gitError as GitError {
             if case .unknownHostKey(let key) = gitError.kind {
