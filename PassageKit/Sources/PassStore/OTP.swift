@@ -91,6 +91,23 @@ public struct OTP: Equatable, Sendable {
             digits: steam ? 5 : fields["otp_digits"].flatMap(Int.init) ?? 6, steam: steam)
     }
 
+    /// Accepts either a full `otpauth://` URI or a bare Base32 setup secret (with optional
+    /// spaces, dashes, or padding) and returns a canonical `otpauth://` URI, or nil if invalid.
+    public static func normalizeInput(_ raw: String, label: String? = nil) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if OTP(uri: trimmed) != nil { return trimmed }
+        if trimmed.lowercased().hasPrefix("otpauth://") { return nil }
+        guard let decoded = Base32.decode(trimmed), decoded.count >= 8 else { return nil }
+        let cleaned = trimmed.uppercased().filter { $0 != " " && $0 != "-" && $0 != "=" }
+        guard !cleaned.isEmpty else { return nil }
+        let cleanLabel = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let pathComponent = (cleanLabel.isEmpty ? "Passage" : cleanLabel)
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "Passage"
+        let uri = "otpauth://totp/\(pathComponent)?secret=\(cleaned)"
+        return OTP(uri: uri) != nil ? uri : nil
+    }
+
     public var period: Int? {
         if case .totp(let p) = kind { return p }
         return nil

@@ -136,6 +136,30 @@ final class StoreManager {
         }
     }
 
+    var effectiveKnownHosts: KnownHosts {
+        var combined = knownHosts
+        for key in ManagedPreferences.current.pinnedSSHHostKeys {
+            combined.trust(key)
+        }
+        return combined
+    }
+
+    func updateGitAuthor(for id: UUID, name: String, email: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let authorName: String? = trimmedName.isEmpty ? nil : trimmedName
+        let authorEmail: String? = trimmedEmail.isEmpty ? nil : trimmedEmail
+        if let i = descriptors.firstIndex(where: { $0.id == id }),
+            case .git(var config) = descriptors[i].kind
+        {
+            config.authorName = authorName
+            config.authorEmail = authorEmail
+            descriptors[i].kind = .git(config)
+            saveDescriptors()
+        }
+        store(for: id)?.setGitAuthor(name: authorName, email: authorEmail)
+    }
+
     // MARK: SSH & Known Hosts
 
     func deviceSSHKey() throws -> SSHKey {
@@ -303,7 +327,7 @@ final class StoreManager {
             customName: customName,
             defaults: defaults,
             secrets: secrets,
-            knownHostsProvider: { [weak self] in self?.knownHosts ?? KnownHosts() },
+            knownHostsProvider: { [weak self] in self?.effectiveKnownHosts ?? KnownHosts() },
             sshKeyProvider: { [weak self] name in
                 guard let self else { throw StoreError.notFound("SSH key") }
                 return try self.sshKey(named: name)
@@ -405,7 +429,7 @@ final class StoreManager {
         StoreModel.relaxProtection(of: target)
         do {
             _ = try await GitRepo.clone(
-                remote: remote, into: target, branch: branch, credentials: credentials, knownHosts: knownHosts
+                remote: remote, into: target, branch: branch, credentials: credentials, knownHosts: effectiveKnownHosts
             ) { [weak self] progress in
                 Task { @MainActor in self?.cloneProgress = progress }
             }

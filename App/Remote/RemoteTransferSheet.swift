@@ -586,6 +586,7 @@ private struct PairDeviceView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedStoreID: UUID?
+    @State private var selectedFolder = ""
     @State private var phoneStoreMode: String?
     @State private var isWorking = false
     @State private var reencryptProgress: (done: Int, total: Int)?
@@ -642,9 +643,11 @@ private struct PairDeviceView: View {
                     }
                 }
             }
-            .task(id: targetStore?.id) {
+            .task(id: "\(targetStore?.id.uuidString ?? "")-\(selectedFolder)") {
                 if let store = targetStore {
-                    phoneStoreMode = await store.storeMode()
+                    let folders = store.recipientFolders()
+                    let target: String? = folders.count > 1 ? selectedFolder : nil
+                    phoneStoreMode = await store.storeMode(folder: target)
                 }
             }
         }
@@ -773,6 +776,15 @@ private struct PairDeviceView: View {
                     .disabled(isWorking)
                 } else {
                     LabeledContent("Store", value: store.name)
+                }
+                let folders = store.recipientFolders()
+                if folders.count > 1 {
+                    Picker("Target Folder", selection: $selectedFolder) {
+                        ForEach(folders, id: \.self) { folder in
+                            Text(folder.isEmpty ? "Root (.age-recipients)" : "\(folder)/.age-recipients").tag(folder)
+                        }
+                    }
+                    .disabled(isWorking)
                 }
                 LabeledContent("Store Mode", value: mode == "classic" ? "Classic" : "Post-Quantum")
                 LabeledContent("Entries to Re-encrypt", value: "\(store.snapshot.entries.count)")
@@ -906,9 +918,12 @@ private struct PairDeviceView: View {
             reencryptProgress = nil
         }
         do {
+            let folders = store.recipientFolders()
+            let targetFolder: String? = folders.count > 1 ? selectedFolder : nil
             let result = try await store.addExternalRecipient(
                 candidate,
                 label: meta.hostname,
+                folder: targetFolder,
                 reencryptWith: model
             ) { done, total in
                 reencryptProgress = (done, total)

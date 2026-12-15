@@ -29,11 +29,31 @@ struct AddStoreSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingPicker = false
     @State private var showingClone = false
+    @State private var showingManagedClone = false
     @State private var showingGitHub = false
+    @State private var initialCount = -1
+
+    private var managed: ManagedPreferences { ManagedPreferences.current }
+    private var showManagedTeamStore: Bool {
+        guard let remote = managed.teamStoreRemote else { return false }
+        return !stores.stores.contains { $0.gitConfig?.remote == remote }
+    }
 
     var body: some View {
         NavigationStack {
             List {
+                if showManagedTeamStore, let remote = managed.teamStoreRemote {
+                    Section("Organization Vault") {
+                        Button {
+                            showingManagedClone = true
+                        } label: {
+                            Label(
+                                "Connect \(managed.teamStoreName ?? StoreModel.displayName(forRemote: remote))",
+                                systemImage: "building.2"
+                            )
+                        }
+                    }
+                }
                 Section {
                     if AppConfig.gitHubClientID != nil {
                         Button("Connect GitHub", systemImage: "link") { showingGitHub = true }
@@ -54,6 +74,13 @@ struct AddStoreSheet: View {
             .sheet(isPresented: $showingClone, onDismiss: { dismissIfAdded() }) {
                 CloneView()
             }
+            .sheet(isPresented: $showingManagedClone, onDismiss: { dismissIfAdded() }) {
+                CloneView(
+                    remote: managed.teamStoreRemote ?? "",
+                    branch: managed.teamStoreBranch ?? "",
+                    displayName: managed.teamStoreName ?? ""
+                )
+            }
             .sheet(isPresented: $showingGitHub, onDismiss: { dismissIfAdded() }) {
                 if let id = AppConfig.gitHubClientID, let slug = AppConfig.gitHubAppSlug {
                     GitHubConnectView(clientID: id, appSlug: slug)
@@ -68,8 +95,6 @@ struct AddStoreSheet: View {
             .onAppear { initialCount = stores.stores.count }
         }
     }
-
-    @State private var initialCount = -1
 
     private func dismissIfAdded() {
         if initialCount >= 0, stores.stores.count > initialCount { dismiss() }
@@ -91,7 +116,10 @@ struct WelcomeView: View {
     @Environment(RemoteTransferCoordinator.self) private var remoteTransfer
     @State private var showingPicker = false
     @State private var showingClone = false
+    @State private var showingManagedClone = false
     @State private var showingGitHub = false
+
+    private var managed: ManagedPreferences { ManagedPreferences.current }
 
     var body: some View {
         NavigationStack {
@@ -116,6 +144,13 @@ struct WelcomeView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical)
                     .listRowBackground(Color.clear)
+                }
+                if let remote = managed.teamStoreRemote {
+                    Section("Organization Vault") {
+                        Button("Connect \(managed.teamStoreName ?? StoreModel.displayName(forRemote: remote))", systemImage: "building.2") {
+                            showingManagedClone = true
+                        }
+                    }
                 }
                 Section {
                     if AppConfig.gitHubClientID != nil {
@@ -156,6 +191,13 @@ struct WelcomeView: View {
                 }
             }
             .sheet(isPresented: $showingClone) { CloneView(remote: debugCloneURL) }
+            .sheet(isPresented: $showingManagedClone) {
+                CloneView(
+                    remote: managed.teamStoreRemote ?? "",
+                    branch: managed.teamStoreBranch ?? "",
+                    displayName: managed.teamStoreName ?? ""
+                )
+            }
             .sheet(isPresented: $showingGitHub) {
                 if let id = AppConfig.gitHubClientID, let slug = AppConfig.gitHubAppSlug {
                     GitHubConnectView(clientID: id, appSlug: slug)

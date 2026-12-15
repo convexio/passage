@@ -18,6 +18,9 @@ struct GitStoreConfig: Codable, Equatable, Sendable {
     var sshKeyName: String?
     /// Set for stores connected through "Connect GitHub".
     var gitHub: GitHubLink?
+    /// Optional git commit author override for clean team audit logs.
+    var authorName: String?
+    var authorEmail: String?
 
     struct GitHubLink: Codable, Equatable, Identifiable, Sendable {
         var id: Int { deployKeyID }
@@ -191,15 +194,16 @@ final class StoreModel: Identifiable {
         readability = Readability(isRecipient: isRecipient, unreadable: unreadable, total: entries.count)
     }
 
-    /// Adds this device's recipient to every .age-recipients that lacks it, then commits and syncs.
-    func addDeviceAsRecipient() async throws {
+    /// Adds this device's recipient to `.age-recipients` (either the specified `folder` or every
+    /// `.age-recipients` in the store when `folder == nil`), then commits and syncs.
+    func addDeviceAsRecipient(folder: String? = nil) async throws {
         guard let store, let device = deviceIdentity else { return }
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         let name = DeviceInfo.name
         try await withWriteLock {
             let changed = try await store.addRecipient(
-                present: Set(device.recipients), comment: "\(name) (Passage, \(f.string(from: .now)))"
+                present: Set(device.recipients), comment: "\(name) (Passage, \(f.string(from: .now)))", folder: folder
             ) { device.recommendedRecipient(alongside: $0) }
             guard !changed.isEmpty else { return }
             await approveRecipients()
@@ -207,12 +211,38 @@ final class StoreModel: Identifiable {
         }
     }
 
-    /// The store's recipient mode based on root `.age-recipients`: `"pq"` if any post-quantum
-    /// recipient (`age1pq1…` / `age1tagpq1…`) is present, `"classic"` if classic recipients exist,
-    /// defaulting to `"pq"` when empty.
-    func storeMode() async -> String {
+    /// Folders containing a `.age-recipients` file (`""` is the root folder).
+    func recipientFolders() -> [String] {
+        store?.recipientsFiles() ?? []
+    }
+
+    func isUnreadable(_ entry: EntryPath) -> Bool {
+        readability?.unreadable.contains(entry) == true
+    }
+
+    func visibleEntries(hidingUnreadable: Bool) -> [EntryPath] {
+        guard hidingUnreadable, let unreadable = readability?.unreadable, !unreadable.isEmpty else {
+            return snapshot.entries
+        }
+        return snapshot.entries.filter { !unreadable.contains($0) }
+    }
+
+    /// Updates the live git commit author configuration for this store.
+    func setGitAuthor(name: String?, email: String?) {
+        guard var config = gitConfig else { return }
+        config.authorName = name
+        config.authorEmail = email
+        gitConfig = config
+    }
+
+    /// The store's recipient mode based on the target folder (or root) `.age-recipients`: `"pq"` if any
+    /// post-quantum recipient (`age1pq1…` / `age1tagpq1…`) is present, `"classic"` if classic recipients
+    /// exist, defaulting to `"pq"` when empty.
+    func storeMode(folder: String? = nil) async -> String {
         guard let store else { return "pq" }
-        guard let existing = try? await store.recipients(for: EntryPath("_")), !existing.isEmpty else { return "pq" }
+        let target = (folder ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let entry = EntryPath(target.isEmpty ? "_" : target + "/_")
+        guard let existing = try? await store.recipients(for: entry), !existing.isEmpty else { return "pq" }
         return existing.contains { $0.labels.contains("postquantum") } ? "pq" : "classic"
     }
 
@@ -223,11 +253,13 @@ final class StoreModel: Identifiable {
         return "main"
     }
 
-    /// Adds an external recipient (e.g. a paired desktop CLI) to every `.age-recipients` lacking it,
-    /// re-encrypts all readable `.age` entries in a single unlock session, commits, and pushes.
+    /// Adds an external recipient (e.g. a paired desktop CLI) to the target `.age-recipients`
+    /// (all `.age-recipients` when `folder == nil`, or only that folder when non-nil),
+    /// re-encrypts readable `.age` entries in a single unlock session, commits, and pushes.
     func addExternalRecipient(
         _ recipient: String,
         label: String,
+        folder: String? = nil,
         reencryptWith model: AppModel,
         onProgress: (@MainActor (Int, Int) -> Void)? = nil
     ) async throws -> (reencrypted: Int, pushed: Bool) {
@@ -237,14 +269,19 @@ final class StoreModel: Identifiable {
         let parsed = try RecipientParser.parse(recipient)
         let canonical = parsed.encoded
 
-        // Verify compatibility with every existing `.age-recipients` file before unlocking or writing.
-        for folder in store.recipientsFiles() {
-            let entry = EntryPath(folder.isEmpty ? "_" : folder + "/_")
+        // Verify PQ/classic compatibility strictly on target `.age-recipients` files before unlocking.
+        let targetFolders: [String] = if let folder {
+            [folder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))]
+        } else {
+            store.recipientsFiles()
+        }
+        for target in targetFolders {
+            let entry = EntryPath(target.isEmpty ? "_" : target + "/_")
             let existing = try await store.recipients(for: entry)
             if let first = existing.first, first.labels != parsed.labels {
                 if parsed.labels.contains("postquantum") != first.labels.contains("postquantum") {
                     throw AgeError.incompatibleRecipients(
-                        "Can't mix post-quantum and classic recipients in the same store."
+                        "Can't mix post-quantum and classic recipients in the same folder."
                     )
                 }
                 throw AgeError.incompatibleRecipients("Recipient \(canonical) isn't compatible with existing recipients.")
@@ -263,7 +300,7 @@ final class StoreModel: Identifiable {
         let comment = "\(label) (Passage, \(f.string(from: .now)))"
 
         return try await withWriteLock {
-            _ = try await store.addRecipient(present: [canonical], comment: comment) { _ in canonical }
+            _ = try await store.addRecipient(present: [canonical], comment: comment, folder: folder) { _ in canonical }
             await approveRecipients()
             let reencrypted = try await reencryptAllLocked(in: store, identities: identities, onProgress: onProgress)
             let pushed = await commitLocked("Add \(label) as recipient and reencrypt store.")
@@ -432,7 +469,7 @@ final class StoreModel: Identifiable {
         for attempt in 0..<2 {
             do {
                 let result = try await git.sync(
-                    credentials: credentials, knownHosts: knownHosts, author: Self.author, acceptRemoteRecipients: acceptRemoteRecipients)
+                    credentials: credentials, knownHosts: knownHosts, author: effectiveAuthor, acceptRemoteRecipients: acceptRemoteRecipients)
                 recipientsConflict = false
                 if !result.conflictCopies.isEmpty { conflictCopies = result.conflictCopies }
                 lastCommit = try? await git.headCommit()
@@ -476,6 +513,15 @@ final class StoreModel: Identifiable {
 
     static var author: GitRepo.Signature {
         GitRepo.Signature(name: "Passage on \(DeviceInfo.name)", email: "passage@\(DeviceInfo.emailHost).invalid")
+    }
+
+    var effectiveAuthor: GitRepo.Signature {
+        let name = gitConfig?.authorName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let email = gitConfig?.authorEmail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !name.isEmpty, !email.isEmpty {
+            return GitRepo.Signature(name: name, email: email)
+        }
+        return Self.author
     }
 
     /// Encrypts and writes an entry, then commits and syncs (git). Returns true if the change
@@ -559,7 +605,7 @@ final class StoreModel: Identifiable {
             return true
         }
         do {
-            try await git.commitAll(message: message, author: Self.author)
+            try await git.commitAll(message: message, author: effectiveAuthor)
         } catch {
             errorMessage = error.localizedDescription
             return false
