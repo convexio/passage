@@ -159,6 +159,66 @@ import Testing
         let header = try Age.header(of: Age.encrypt(Data("x".utf8), to: [se]))
         #expect(TagIdentity(key: key).classicRecipient.canDecrypt(header))
     }
+
+    @Test(arguments: [false, true])
+    func decryptsAndMatchesV2TaggedStanzas(postQuantum: Bool) throws {
+        let message = Data("tagged v2 secret\n".utf8)
+        let mine = TagIdentity(key: try SoftwareTagKey(postQuantum: true))
+        let other = TagIdentity(key: try SoftwareTagKey(postQuantum: true))
+        let recipient = V2TagRecipient(
+            p256PublicKey: mine.key.p256PublicKey,
+            mlkemPublicKey: postQuantum ? mine.key.mlkemPublicKey : nil)
+
+        let ct = try Age.encrypt(message, to: [recipient])
+        let header = try Age.header(of: ct)
+        #expect(header.stanzas[0].type == (postQuantum ? "mlkem768p256tagv2" : "p256tagv2"))
+        #expect(mine.postQuantumRecipient!.canDecrypt(header))
+        if postQuantum {
+            // Classic-only TagRecipient lacks the ML-KEM public key needed for mlkem768p256tagv2 tags.
+            #expect(!mine.classicRecipient.canDecrypt(header))
+        } else {
+            #expect(mine.classicRecipient.canDecrypt(header))
+            #expect(mine.classicRecipient.share(in: header.stanzas[0]) != nil)
+        }
+        #expect(!other.postQuantumRecipient!.canDecrypt(header))
+        #expect(try Age.decrypt(ct, identities: [mine]) == message)
+        #expect(throws: AgeError.noIdentityMatch(stanzaTypes: [postQuantum ? "mlkem768p256tagv2" : "p256tagv2"])) {
+            try Age.decrypt(ct, identities: [other])
+        }
+    }
+}
+
+private struct V2TagRecipient: AgeRecipient {
+    let p256PublicKey: P256.KeyAgreement.PublicKey
+    let mlkemPublicKey: MLKEM768.PublicKey?
+
+    var encoded: String { "" }
+    var labels: Set<String> { mlkemPublicKey != nil ? ["postquantum"] : [] }
+
+    func wrap(fileKey: Data) throws(AgeError) -> [Stanza] {
+        let ephemeral = P256.KeyAgreement.PrivateKey()
+        let ssT = try! ephemeral.sharedSecretFromKeyAgreement(with: p256PublicKey).withUnsafeBytes { Data($0) }
+        if let mlkemPublicKey {
+            let pq = try! mlkemPublicKey.encapsulate()
+            let encT = ephemeral.publicKey.x963Representation
+            let ss = HPKEBase.mlkem768P256SharedSecret(
+                ssPQ: pq.sharedSecret.data, ssT: ssT, encT: encT, recipient: p256PublicKey)
+            let enc = pq.encapsulated + encT
+            let label = "age-encryption.org/mlkem768p256tagv2"
+            let digest = Data(SHA256.hash(data: mlkemPublicKey.rawRepresentation + p256PublicKey.x963Representation))
+            let tag = Data(HKDF<SHA256>.extract(inputKeyMaterial: SymmetricKey(data: enc + digest), salt: Data(label.utf8))).prefix(4)
+            let context = HPKEBase.keySchedule(kem: .mlkem768P256, sharedSecret: ss, info: label)
+            return [Stanza(type: "mlkem768p256tagv2", args: [Base64.encode(tag), Base64.encode(enc)], body: try context.seal(fileKey))]
+        } else {
+            let enc = ephemeral.publicKey.x963Representation
+            let ss = HPKEBase.dhkemP256SharedSecret(dh: ssT, enc: enc, recipient: p256PublicKey)
+            let label = "age-encryption.org/p256tagv2"
+            let digest = Data(SHA256.hash(data: p256PublicKey.compressedRepresentation))
+            let tag = Data(HKDF<SHA256>.extract(inputKeyMaterial: SymmetricKey(data: enc + digest), salt: Data(label.utf8))).prefix(4)
+            let context = HPKEBase.keySchedule(kem: .dhkemP256, sharedSecret: ss, info: label)
+            return [Stanza(type: "p256tagv2", args: [Base64.encode(tag), Base64.encode(enc)], body: try context.seal(fileKey))]
+        }
+    }
 }
 
 @Suite struct SSHKeyValidationTests {

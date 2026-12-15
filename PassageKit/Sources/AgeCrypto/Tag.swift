@@ -9,7 +9,9 @@ import Foundation
 //     recipients. Implemented natively, so we can encrypt to those without running a plugin.
 
 private let p256tagLabel = "age-encryption.org/p256tag"
+private let p256tagv2Label = "age-encryption.org/p256tagv2"
 private let mlkem768p256tagLabel = "age-encryption.org/mlkem768p256tag"
+private let mlkem768p256tagv2Label = "age-encryption.org/mlkem768p256tagv2"
 private let compressedPointSize = 33
 private let uncompressedPointSize = 65
 private let mlkemPublicKeySize = 1184
@@ -124,9 +126,10 @@ public struct TagRecipient: AgeRecipient {
     }
 }
 
-/// An identity backed by a `TagPrivateKey`. Unwraps p256tag, mlkem768p256tag (if the key has an
-/// ML-KEM half) and piv-p256 stanzas. Tags are checked before touching the key, so hardware
-/// keys only prompt for stanzas that are actually addressed to them.
+/// An identity backed by a `TagPrivateKey`. Unwraps p256tag, p256tagv2, mlkem768p256tag,
+/// mlkem768p256tagv2 (if the key has an ML-KEM half), and piv-p256 stanzas. Tags are checked
+/// before touching the key, so hardware keys only prompt for stanzas that are actually addressed
+/// to them.
 public struct TagIdentity: AgeIdentity {
     public let key: any TagPrivateKey
 
@@ -148,11 +151,16 @@ public struct TagIdentity: AgeIdentity {
 
     private func unwrap(_ stanza: Stanza) throws(AgeError) -> Data {
         let hybrid: Bool
+        let v2: Bool
         switch stanza.type {
-        case "p256tag": hybrid = false
+        case "p256tag": (hybrid, v2) = (false, false)
+        case "p256tagv2": (hybrid, v2) = (false, true)
         case "mlkem768p256tag":
             guard key.mlkemPublicKey != nil else { throw .incorrectIdentity }
-            hybrid = true
+            (hybrid, v2) = (true, false)
+        case "mlkem768p256tagv2":
+            guard key.mlkemPublicKey != nil else { throw .incorrectIdentity }
+            (hybrid, v2) = (true, true)
         case "piv-p256": return try unwrapPIV(stanza)
         default: throw .incorrectIdentity
         }
@@ -164,7 +172,16 @@ public struct TagIdentity: AgeIdentity {
         guard stanza.body.count == Primitives.fileKeySize + Primitives.tagSize else {
             throw .header("encrypted file key has unexpected length")
         }
-        guard Primitives.equal(tag, hpkeTag(enc: enc, recipient: key.p256PublicKey, hybrid: hybrid)) else {
+        let expectedTag: Data
+        switch (hybrid, v2) {
+        case (false, false): expectedTag = hpkeTag(enc: enc, recipient: key.p256PublicKey, hybrid: false)
+        case (false, true): expectedTag = hpkeTagV2(enc: enc, recipient: key.p256PublicKey)
+        case (true, false): expectedTag = hpkeTag(enc: enc, recipient: key.p256PublicKey, hybrid: true)
+        case (true, true):
+            guard let mlkem = key.mlkemPublicKey else { throw .incorrectIdentity }
+            expectedTag = hpkeTagV2(enc: enc, mlkem: mlkem, recipient: key.p256PublicKey)
+        }
+        guard Primitives.equal(tag, expectedTag) else {
             throw .incorrectIdentity
         }
 
@@ -177,10 +194,10 @@ public struct TagIdentity: AgeIdentity {
         if hybrid {
             let ssPQ = try key.mlkemDecapsulate(Data(enc.prefix(mlkemCiphertextSize)))
             let ss = HPKEBase.mlkem768P256SharedSecret(ssPQ: ssPQ, ssT: ssT, encT: Data(encT), recipient: key.p256PublicKey)
-            context = HPKEBase.keySchedule(kem: .mlkem768P256, sharedSecret: ss, info: mlkem768p256tagLabel)
+            context = HPKEBase.keySchedule(kem: .mlkem768P256, sharedSecret: ss, info: v2 ? mlkem768p256tagv2Label : mlkem768p256tagLabel)
         } else {
             let ss = HPKEBase.dhkemP256SharedSecret(dh: ssT, enc: enc, recipient: key.p256PublicKey)
-            context = HPKEBase.keySchedule(kem: .dhkemP256, sharedSecret: ss, info: p256tagLabel)
+            context = HPKEBase.keySchedule(kem: .dhkemP256, sharedSecret: ss, info: v2 ? p256tagv2Label : p256tagLabel)
         }
         return try context.open(stanza.body)
     }
@@ -254,6 +271,23 @@ private func hpkeTag(enc: Data, recipient: P256.KeyAgreement.PublicKey, hybrid: 
     let label = hybrid ? mlkem768p256tagLabel : p256tagLabel
     let prk = HKDF<SHA256>.extract(
         inputKeyMaterial: SymmetricKey(data: enc + SHA256.hash(data: r).prefix(4)), salt: Data(label.utf8))
+    return Data(prk).prefix(4)
+}
+
+/// `HKDF-Extract(ikm = enc || SHA-256(compressed recipient), salt = "age-encryption.org/p256tagv2")[:4]`.
+private func hpkeTagV2(enc: Data, recipient: P256.KeyAgreement.PublicKey) -> Data {
+    let prk = HKDF<SHA256>.extract(
+        inputKeyMaterial: SymmetricKey(data: enc + Data(SHA256.hash(data: recipient.compressedRepresentation))),
+        salt: Data(p256tagv2Label.utf8))
+    return Data(prk).prefix(4)
+}
+
+/// `HKDF-Extract(ikm = enc || SHA-256(mlkem || uncompressed p256), salt = "age-encryption.org/mlkem768p256tagv2")[:4]`.
+private func hpkeTagV2(enc: Data, mlkem: MLKEM768.PublicKey, recipient: P256.KeyAgreement.PublicKey) -> Data {
+    let digest = Data(SHA256.hash(data: mlkem.rawRepresentation + recipient.x963Representation))
+    let prk = HKDF<SHA256>.extract(
+        inputKeyMaterial: SymmetricKey(data: enc + digest),
+        salt: Data(mlkem768p256tagv2Label.utf8))
     return Data(prk).prefix(4)
 }
 
@@ -333,15 +367,20 @@ enum HPKEBase {
 
 extension TagRecipient {
     /// True if `stanza` is addressed to this key, judged from public data only (the stanza's
-    /// tag). Works for p256tag, mlkem768p256tag and piv-p256, whichever form of the recipient
-    /// this is, so it needs no user presence and never touches the private key.
+    /// tag). Works for p256tag, p256tagv2, mlkem768p256tag, mlkem768p256tagv2 (when this
+    /// recipient has the ML-KEM public key), and piv-p256, so it needs no user presence and never
+    /// touches the private key.
     public func isAddressed(by stanza: Stanza) -> Bool {
         guard stanza.args.count == 2, let tag = Base64.decode(stanza.args[0]), tag.count == 4,
             let enc = Base64.decode(stanza.args[1])
         else { return false }
         switch stanza.type {
         case "p256tag": return Primitives.equal(tag, hpkeTag(enc: enc, recipient: p256PublicKey, hybrid: false))
+        case "p256tagv2": return Primitives.equal(tag, hpkeTagV2(enc: enc, recipient: p256PublicKey))
         case "mlkem768p256tag": return Primitives.equal(tag, hpkeTag(enc: enc, recipient: p256PublicKey, hybrid: true))
+        case "mlkem768p256tagv2":
+            guard let mlkemPublicKey else { return false }
+            return Primitives.equal(tag, hpkeTagV2(enc: enc, mlkem: mlkemPublicKey, recipient: p256PublicKey))
         case "piv-p256": return Primitives.equal(tag, pivTag(p256PublicKey))
         default: return false
         }
@@ -359,9 +398,9 @@ extension TagRecipient {
     public func share(in stanza: Stanza) -> P256.KeyAgreement.PublicKey? {
         guard isAddressed(by: stanza), let enc = Base64.decode(stanza.args[1]) else { return nil }
         switch stanza.type {
-        case "p256tag": return try? P256.KeyAgreement.PublicKey(x963Representation: enc)
+        case "p256tag", "p256tagv2": return try? P256.KeyAgreement.PublicKey(x963Representation: enc)
         case "piv-p256": return try? P256.KeyAgreement.PublicKey(compressedRepresentation: enc)
-        default: return nil  // mlkem768p256tag needs ML-KEM, which PIV tokens don't have
+        default: return nil  // mlkem768p256tag / mlkem768p256tagv2 need ML-KEM, which PIV tokens don't have
         }
     }
 }
