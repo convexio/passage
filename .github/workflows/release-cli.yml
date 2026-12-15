@@ -28,14 +28,6 @@ jobs:
             os: ubuntu-24.04-arm
             archive: tar.xz
             musl: true
-          - target: aarch64-apple-darwin
-            os: macos-15
-            archive: tar.xz
-            musl: false
-          - target: x86_64-apple-darwin
-            os: macos-15
-            archive: tar.xz
-            musl: false
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             archive: zip
@@ -74,7 +66,7 @@ jobs:
           mkdir -p "$STAGE/completions" "$STAGE/man"
           cp "cli/target/${{ matrix.target }}/release/passage" "$STAGE/passage"
           cp LICENSE README.md "$STAGE/"
-          if [[ "${{ matrix.target }}" == "x86_64-unknown-linux-musl" || "${{ matrix.target }}" == "aarch64-apple-darwin" ]]; then
+          if [[ "${{ matrix.target }}" == "x86_64-unknown-linux-musl" || "${{ matrix.target }}" == "aarch64-unknown-linux-musl" ]]; then
             "$STAGE/passage" completions bash > "$STAGE/completions/passage.bash"
             "$STAGE/passage" completions zsh > "$STAGE/completions/_passage"
             "$STAGE/passage" completions fish > "$STAGE/completions/passage.fish"
@@ -101,8 +93,51 @@ jobs:
             passage-*.tar.xz
             passage-*.zip
 
+  build-macos:
+    name: Build macOS (arm64 + x86_64)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Build passage binaries (arm64 & x86_64)
+        working-directory: cli
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        run: |
+          cargo build --locked --release --target aarch64-apple-darwin -p passage-cli
+          cargo build --locked --release --target x86_64-apple-darwin -p passage-cli
+
+      - name: Package macOS archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_NAME:-}" == cli-v* ]]; then TAG="$GITHUB_REF_NAME"; else TAG="${{ inputs.tag }}"; fi
+          VERSION="${TAG#cli-v}"
+          NATIVE_BIN="cli/target/aarch64-apple-darwin/release/passage"
+          for TARGET in aarch64-apple-darwin x86_64-apple-darwin; do
+            STAGE="passage-${VERSION}-${TARGET}"
+            mkdir -p "$STAGE/completions" "$STAGE/man"
+            cp "cli/target/${TARGET}/release/passage" "$STAGE/passage"
+            cp LICENSE README.md "$STAGE/"
+            "$NATIVE_BIN" completions bash > "$STAGE/completions/passage.bash"
+            "$NATIVE_BIN" completions zsh > "$STAGE/completions/_passage"
+            "$NATIVE_BIN" completions fish > "$STAGE/completions/passage.fish"
+            "$NATIVE_BIN" mangen "$STAGE/man"
+            tar -cJf "${STAGE}.tar.xz" "$STAGE"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: passage-*.tar.xz
+
   release:
-    needs: build
+    needs: [build, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
