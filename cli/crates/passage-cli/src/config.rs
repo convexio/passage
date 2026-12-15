@@ -202,24 +202,23 @@ impl Config {
             env_store_dir.unwrap_or_else(|| home.join(".passage/store"))
         };
 
-        let identities_file = env_path("PASSAGE_IDENTITIES_FILE")
-            .or_else(|| {
-                profile
-                    .as_ref()
-                    .and_then(|p| p.identities_file.as_deref())
-                    .map(|s| expand_tilde(s, &home))
-            })
+        let identities_file = profile
+            .as_ref()
+            .and_then(|p| p.identities_file.as_deref())
+            .map(|s| expand_tilde(s, &home))
+            .or_else(|| env_path("PASSAGE_IDENTITIES_FILE"))
             .unwrap_or_else(|| home.join(".passage/identities"));
 
-        let recipients_file = env_path("PASSAGE_RECIPIENTS_FILE").or_else(|| {
-            profile
-                .as_ref()
-                .and_then(|p| p.recipients_file.as_deref())
-                .map(|s| expand_tilde(s, &home))
-        });
+        let recipients_file = profile
+            .as_ref()
+            .and_then(|p| p.recipients_file.as_deref())
+            .map(|s| expand_tilde(s, &home))
+            .or_else(|| env_path("PASSAGE_RECIPIENTS_FILE"));
 
-        let recipients_env = env_nonempty("PASSAGE_RECIPIENTS")
-            .or_else(|| profile.as_ref().and_then(|p| p.recipients.clone()));
+        let recipients_env = profile
+            .as_ref()
+            .and_then(|p| p.recipients.clone())
+            .or_else(|| env_nonempty("PASSAGE_RECIPIENTS"));
 
         Ok(Self::build(
             &home,

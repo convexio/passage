@@ -222,3 +222,49 @@ fn multi_store_profiles_switch_default_flag_env_and_passage_dir() {
     assert!(ls_after.contains("* personal"));
     assert!(!ls_after.contains("convexio"));
 }
+
+#[test]
+fn store_profile_identities_override_ambient_env_var() {
+    let env = MultiStoreEnv::new();
+    let team_id = env.home.join(".passage/identities.team");
+
+    env.run_ok(&[
+        "stores",
+        "add",
+        "personal",
+        "~/stores/personal",
+        "--identities",
+        "~/.passage/identities",
+        "--default",
+    ]);
+    env.run_ok(&[
+        "stores",
+        "add",
+        "team",
+        "~/stores/team",
+        "--identities",
+        "~/.passage/identities.team",
+    ]);
+
+    env.run_ok(&["init"]);
+    env.run_ok(&["-s", "team", "init"]);
+    assert!(team_id.is_file());
+
+    let out = env.run_with_stdin(&["-s", "team", "insert", "-m", "ops/db"], "team-only\n");
+    assert!(out.status.success());
+
+    // Even when a user's shell exports PASSAGE_DIR and PASSAGE_IDENTITIES_FILE for
+    // their legacy personal store, `-s team` must use the team profile's identities_file.
+    let show = env
+        .cmd(&["-s", "team", "ops/db"])
+        .env("PASSAGE_DIR", env.home.join("stores/personal"))
+        .env("PASSAGE_IDENTITIES_FILE", &env.identities_file)
+        .output()
+        .unwrap();
+    assert!(
+        show.status.success(),
+        "expected -s team to decrypt with team identities_file despite ambient PASSAGE_IDENTITIES_FILE; stderr: {}",
+        String::from_utf8_lossy(&show.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&show.stdout).trim(), "team-only");
+}
