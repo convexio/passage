@@ -3,14 +3,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use passage_age::{
-    parse_identities_file, parse_recipient, parse_recipients_file, AgeIdentity, AgeRecipient,
-    HybridIdentity, X25519Identity,
-};
+use passage_age::{AgeIdentity, AgeRecipient, HybridIdentity, X25519Identity, parse_identities_file, parse_recipient, parse_recipients_file};
 use tempfile::NamedTempFile;
 use zeroize::Zeroize;
 
-use crate::config::{set_mode_600, set_mode_700, CliError, Config, Result};
+use crate::config::{CliError, Config, Result, set_mode_600, set_mode_700};
 
 /// How recipients were resolved for an encryption target.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,11 +19,7 @@ pub enum RecipientSource {
 
 /// Finds the nearest `.age-recipients` walking up from `store_dir/rel_dir` to `store_dir`.
 pub fn find_recipients_file(store_dir: &Path, rel_dir: &Path) -> Option<PathBuf> {
-    let mut current = if rel_dir.as_os_str().is_empty() || rel_dir == Path::new(".") {
-        store_dir.to_path_buf()
-    } else {
-        store_dir.join(rel_dir)
-    };
+    let mut current = if rel_dir.as_os_str().is_empty() || rel_dir == Path::new(".") { store_dir.to_path_buf() } else { store_dir.join(rel_dir) };
 
     loop {
         let candidate = current.join(".age-recipients");
@@ -58,12 +51,7 @@ pub fn resolve_recipient_source(config: &Config, rel_dir: &Path) -> RecipientSou
 pub fn load_recipients(config: &Config, rel_dir: &Path) -> Result<Vec<Box<dyn AgeRecipient>>> {
     match resolve_recipient_source(config, rel_dir) {
         RecipientSource::RecipientsFile(path) => {
-            let contents = fs::read_to_string(&path).map_err(|e| {
-                CliError::msg(format!(
-                    "Error: could not read recipients file {}: {e}",
-                    path.display()
-                ))
-            })?;
+            let contents = fs::read_to_string(&path).map_err(|e| CliError::msg(format!("Error: could not read recipients file {}: {e}", path.display())))?;
             Ok(parse_recipients_file(&contents)?)
         }
         RecipientSource::RecipientsEnv(spec) => {
@@ -108,10 +96,7 @@ pub fn recipients_from_identities_file(path: &Path) -> Result<Vec<Box<dyn AgeRec
     }
     contents.zeroize();
     if out.is_empty() {
-        return Err(CliError::msg(format!(
-            "Error: no native age identities found in {} to derive recipients from.",
-            path.display()
-        )));
+        return Err(CliError::msg(format!("Error: no native age identities found in {} to derive recipients from.", path.display())));
     }
     Ok(out)
 }
@@ -140,12 +125,7 @@ pub fn missing_identity_error(path: &Path) -> CliError {
 }
 
 /// Encrypts `plaintext` for `rel_dir` and writes atomically to `dest_file` (`0o600`).
-pub fn encrypt_to_file(
-    config: &Config,
-    rel_dir: &Path,
-    dest_file: &Path,
-    plaintext: &[u8],
-) -> Result<()> {
+pub fn encrypt_to_file(config: &Config, rel_dir: &Path, dest_file: &Path, plaintext: &[u8]) -> Result<()> {
     if let Some(ref age_bin) = config.age_bin {
         return external_age_encrypt(config, age_bin, rel_dir, dest_file, plaintext);
     }
@@ -156,11 +136,7 @@ pub fn encrypt_to_file(
 }
 
 /// Decrypts an `.age` file using preloaded identities (or external `PASSAGE_AGE` if configured).
-pub fn decrypt_file_with(
-    config: &Config,
-    src_file: &Path,
-    identities: Option<&[Box<dyn AgeIdentity>]>,
-) -> Result<Vec<u8>> {
+pub fn decrypt_file_with(config: &Config, src_file: &Path, identities: Option<&[Box<dyn AgeIdentity>]>) -> Result<Vec<u8>> {
     if let Some(ref age_bin) = config.age_bin {
         return external_age_decrypt(config, age_bin, src_file);
     }
@@ -186,13 +162,7 @@ pub fn atomic_write(dest: &Path, data: &[u8]) -> Result<()> {
     set_mode_600(tmp.path())?;
     tmp.write_all(data)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(dest).map_err(|e| {
-        CliError::msg(format!(
-            "Error: failed to persist {}: {}",
-            dest.display(),
-            e.error
-        ))
-    })?;
+    tmp.persist(dest).map_err(|e| CliError::msg(format!("Error: failed to persist {}: {}", dest.display(), e.error)))?;
     set_mode_600(dest)?;
     Ok(())
 }
@@ -215,9 +185,7 @@ pub struct SecureTempDir {
 impl SecureTempDir {
     pub fn new() -> Result<Self> {
         let (base, in_shm) = Self::choose_base();
-        let dir = tempfile::Builder::new()
-            .prefix("passage.")
-            .tempdir_in(&base)?;
+        let dir = tempfile::Builder::new().prefix("passage.").tempdir_in(&base)?;
         let path = dir.keep();
         set_mode_700(&path)?;
         Ok(Self { path, in_shm })
@@ -235,10 +203,7 @@ impl SecureTempDir {
     fn choose_base() -> (PathBuf, bool) {
         let shm = Path::new("/dev/shm");
         if shm.is_dir() {
-            if let Ok(test) = tempfile::Builder::new()
-                .prefix(".passage-probe.")
-                .tempfile_in(shm)
-            {
+            if let Ok(test) = tempfile::Builder::new().prefix(".passage-probe.").tempfile_in(shm) {
                 drop(test);
                 return (shm.to_path_buf(), true);
             }
@@ -281,13 +246,7 @@ impl Drop for SecureTempDir {
     }
 }
 
-fn external_age_encrypt(
-    config: &Config,
-    age_bin: &str,
-    rel_dir: &Path,
-    dest_file: &Path,
-    plaintext: &[u8],
-) -> Result<()> {
+fn external_age_encrypt(config: &Config, age_bin: &str, rel_dir: &Path, dest_file: &Path, plaintext: &[u8]) -> Result<()> {
     let parent = dest_file.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
     let tmp = NamedTempFile::new_in(parent)?;
@@ -311,14 +270,9 @@ fn external_age_encrypt(
             cmd.arg("-i").arg(id);
         }
     }
-    cmd.arg("-o")
-        .arg(tmp.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null());
+    cmd.arg("-o").arg(tmp.path()).stdin(Stdio::piped()).stdout(Stdio::null());
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| CliError::msg(format!("Error: failed to invoke {age_bin}: {e}")))?;
+    let mut child = cmd.spawn().map_err(|e| CliError::msg(format!("Error: failed to invoke {age_bin}: {e}")))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(plaintext)?;
     }
@@ -326,13 +280,7 @@ fn external_age_encrypt(
     if !status.success() {
         return Err(CliError::msg("Password encryption aborted."));
     }
-    tmp.persist(dest_file).map_err(|e| {
-        CliError::msg(format!(
-            "Error: failed to save {}: {}",
-            dest_file.display(),
-            e.error
-        ))
-    })?;
+    tmp.persist(dest_file).map_err(|e| CliError::msg(format!("Error: failed to save {}: {}", dest_file.display(), e.error)))?;
     set_mode_600(dest_file)?;
     Ok(())
 }
@@ -350,10 +298,7 @@ fn external_age_decrypt(config: &Config, age_bin: &str, src_file: &Path) -> Resu
         .map_err(|e| CliError::msg(format!("Error: failed to invoke {age_bin}: {e}")))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(CliError::msg(format!(
-            "Error: {age_bin} decryption failed: {}",
-            stderr.trim()
-        )));
+        return Err(CliError::msg(format!("Error: {age_bin} decryption failed: {}", stderr.trim())));
     }
     Ok(output.stdout)
 }

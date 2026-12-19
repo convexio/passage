@@ -23,12 +23,7 @@ impl MultiStoreEnv {
         fs::create_dir_all(&home).unwrap();
         let config_file = home.join(".config/passage/stores.toml");
         let identities_file = home.join(".passage/identities");
-        Self {
-            _tmp: tmp,
-            home,
-            config_file,
-            identities_file,
-        }
+        Self { _tmp: tmp, home, config_file, identities_file }
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
@@ -68,19 +63,8 @@ impl MultiStoreEnv {
     }
 
     fn run_with_stdin(&self, args: &[&str], stdin_data: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(stdin_data.as_bytes())
-            .unwrap();
+        let mut child = self.cmd(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.as_mut().unwrap().write_all(stdin_data.as_bytes()).unwrap();
         child.wait_with_output().unwrap()
     }
 }
@@ -88,15 +72,8 @@ impl MultiStoreEnv {
 #[test]
 fn rustls_prefers_x25519_mlkem768_post_quantum_kex() {
     let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let first = provider
-        .kx_groups
-        .first()
-        .expect("aws-lc-rs provider must expose key exchange groups");
-    assert_eq!(
-        first.name(),
-        rustls::NamedGroup::X25519MLKEM768,
-        "rustls aws-lc-rs provider must prefer X25519MLKEM768 (prefer-post-quantum feature)"
-    );
+    let first = provider.kx_groups.first().expect("aws-lc-rs provider must expose key exchange groups");
+    assert_eq!(first.name(), rustls::NamedGroup::X25519MLKEM768, "rustls aws-lc-rs provider must prefer X25519MLKEM768 (prefer-post-quantum feature)");
 }
 
 #[test]
@@ -139,27 +116,9 @@ fn multi_store_profiles_switch_default_flag_env_and_passage_dir() {
     assert!(!env.run(&["team/forgejo"]).status.success());
 
     // Explicit -s / --store selects convexio across implicit show, otp, ls, and git.
-    assert_eq!(
-        env.run_ok(&["-s", "convexio", "team/forgejo"])
-            .lines()
-            .next()
-            .unwrap(),
-        "team-secret"
-    );
-    assert_eq!(
-        env.run_ok(&["--store=convexio", "show", "team/forgejo"])
-            .lines()
-            .next()
-            .unwrap(),
-        "team-secret"
-    );
-    assert_eq!(
-        env.run_ok(&["show", "-s", "convexio", "team/forgejo"])
-            .lines()
-            .next()
-            .unwrap(),
-        "team-secret"
-    );
+    assert_eq!(env.run_ok(&["-s", "convexio", "team/forgejo"]).lines().next().unwrap(), "team-secret");
+    assert_eq!(env.run_ok(&["--store=convexio", "show", "team/forgejo"]).lines().next().unwrap(), "team-secret");
+    assert_eq!(env.run_ok(&["show", "-s", "convexio", "team/forgejo"]).lines().next().unwrap(), "team-secret");
 
     let otp_code = env.run_ok(&["-s", "convexio", "otp", "team/forgejo"]);
     assert_eq!(otp_code.trim().len(), 6);
@@ -173,33 +132,17 @@ fn multi_store_profiles_switch_default_flag_env_and_passage_dir() {
     assert!(git_out.trim().is_empty());
 
     // PASSAGE_STORE env var selects convexio without -s.
-    let env_selected = env
-        .cmd(&["team/forgejo"])
-        .env("PASSAGE_STORE", "convexio")
-        .output()
-        .unwrap();
+    let env_selected = env.cmd(&["team/forgejo"]).env("PASSAGE_STORE", "convexio").output().unwrap();
     assert!(env_selected.status.success());
     assert!(String::from_utf8_lossy(&env_selected.stdout).starts_with("team-secret"));
 
     // PASSAGE_DIR takes precedence over PASSAGE_STORE and default (backward-compatible),
     // while explicit -s overrides PASSAGE_DIR.
-    let dir_override = env
-        .cmd(&["github/enno"])
-        .env("PASSAGE_STORE", "convexio")
-        .env("PASSAGE_DIR", env.home.join("stores/personal"))
-        .output()
-        .unwrap();
+    let dir_override = env.cmd(&["github/enno"]).env("PASSAGE_STORE", "convexio").env("PASSAGE_DIR", env.home.join("stores/personal")).output().unwrap();
     assert!(dir_override.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&dir_override.stdout).trim(),
-        "personal-secret"
-    );
+    assert_eq!(String::from_utf8_lossy(&dir_override.stdout).trim(), "personal-secret");
 
-    let flag_beats_dir = env
-        .cmd(&["-s", "convexio", "team/forgejo"])
-        .env("PASSAGE_DIR", env.home.join("stores/personal"))
-        .output()
-        .unwrap();
+    let flag_beats_dir = env.cmd(&["-s", "convexio", "team/forgejo"]).env("PASSAGE_DIR", env.home.join("stores/personal")).output().unwrap();
     assert!(flag_beats_dir.status.success());
     assert!(String::from_utf8_lossy(&flag_beats_dir.stdout).starts_with("team-secret"));
 
@@ -228,23 +171,8 @@ fn store_profile_identities_override_ambient_env_var() {
     let env = MultiStoreEnv::new();
     let team_id = env.home.join(".passage/identities.team");
 
-    env.run_ok(&[
-        "stores",
-        "add",
-        "personal",
-        "~/stores/personal",
-        "--identities",
-        "~/.passage/identities",
-        "--default",
-    ]);
-    env.run_ok(&[
-        "stores",
-        "add",
-        "team",
-        "~/stores/team",
-        "--identities",
-        "~/.passage/identities.team",
-    ]);
+    env.run_ok(&["stores", "add", "personal", "~/stores/personal", "--identities", "~/.passage/identities", "--default"]);
+    env.run_ok(&["stores", "add", "team", "~/stores/team", "--identities", "~/.passage/identities.team"]);
 
     env.run_ok(&["init"]);
     env.run_ok(&["-s", "team", "init"]);

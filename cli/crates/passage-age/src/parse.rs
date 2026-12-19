@@ -2,8 +2,8 @@
 
 use crate::error::{AgeError, Result};
 use crate::hybrid::{HybridIdentity, HybridRecipient};
-use crate::plugin::{identity_plugin_name, recipient_plugin_name, PluginIdentity, PluginRecipient};
-use crate::ssh::{parse_ssh_identity, SshEd25519Recipient, SshRsaRecipient};
+use crate::plugin::{PluginIdentity, PluginRecipient, identity_plugin_name, recipient_plugin_name};
+use crate::ssh::{SshEd25519Recipient, SshRsaRecipient, parse_ssh_identity};
 use crate::tag::TagRecipient;
 use crate::x25519::{X25519Identity, X25519Recipient};
 use crate::{AgeIdentity, AgeRecipient};
@@ -20,11 +20,7 @@ pub fn parse_recipient(s: &str) -> Result<Box<dyn AgeRecipient>> {
     if s.starts_with("age1pq1") {
         return Ok(Box::new(HybridRecipient::parse(s)?));
     }
-    if s.starts_with("age1tag1")
-        || s.starts_with("age1tagpq1")
-        || s.starts_with("age1se1")
-        || s.starts_with("age1yubikey1")
-    {
+    if s.starts_with("age1tag1") || s.starts_with("age1tagpq1") || s.starts_with("age1se1") || s.starts_with("age1yubikey1") {
         return Ok(Box::new(TagRecipient::parse(s)?));
     }
     if s.starts_with("age1") {
@@ -40,13 +36,9 @@ pub fn parse_recipient(s: &str) -> Result<Box<dyn AgeRecipient>> {
         return Ok(Box::new(SshRsaRecipient::parse(s)?));
     }
     if s.starts_with("ssh-") {
-        return Err(AgeError::InvalidEncoding(
-            "only ssh-ed25519 and ssh-rsa SSH keys can be used as recipients".into(),
-        ));
+        return Err(AgeError::InvalidEncoding("only ssh-ed25519 and ssh-rsa SSH keys can be used as recipients".into()));
     }
-    Err(AgeError::InvalidEncoding(format!(
-        "unknown recipient type: {s}"
-    )))
+    Err(AgeError::InvalidEncoding(format!("unknown recipient type: {s}")))
 }
 
 /// Parses a recipients file (`.age-recipients` / `-R`): one recipient per line,
@@ -58,8 +50,7 @@ pub fn parse_recipients_file(contents: &str) -> Result<Vec<Box<dyn AgeRecipient>
         if l.is_empty() || l.starts_with('#') {
             continue;
         }
-        let r = parse_recipient(l)
-            .map_err(|e| AgeError::InvalidEncoding(format!("line {}: {e}", idx + 1)))?;
+        let r = parse_recipient(l).map_err(|e| AgeError::InvalidEncoding(format!("line {}: {e}", idx + 1)))?;
         out.push(r);
     }
     if out.is_empty() {
@@ -81,9 +72,7 @@ pub fn parse_identity_line(s: &str) -> Result<Box<dyn AgeIdentity>> {
     if l.starts_with("AGE-PLUGIN-") && identity_plugin_name(l).is_some() {
         return Ok(Box::new(PluginIdentity::parse(l)?));
     }
-    Err(AgeError::InvalidEncoding(format!(
-        "unknown identity type: {l}"
-    )))
+    Err(AgeError::InvalidEncoding(format!("unknown identity type: {l}")))
 }
 
 /// Parses an identity file (age native identities, `AGE-PLUGIN-*` identities,
@@ -103,8 +92,7 @@ pub fn parse_identities_file(contents: &str) -> Result<Vec<Box<dyn AgeIdentity>>
         if l.is_empty() || l.starts_with('#') {
             continue;
         }
-        let id = parse_identity_line(l)
-            .map_err(|e| AgeError::InvalidEncoding(format!("line {}: {e}", idx + 1)))?;
+        let id = parse_identity_line(l).map_err(|e| AgeError::InvalidEncoding(format!("line {}: {e}", idx + 1)))?;
         out.push(id);
     }
     if out.is_empty() {

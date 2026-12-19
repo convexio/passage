@@ -1,10 +1,10 @@
 use chacha20poly1305::{
-    aead::{Aead, KeyInit},
     ChaCha20Poly1305, Nonce,
+    aead::{Aead, KeyInit},
 };
 
 use crate::error::{AgeError, Result};
-use crate::primitives::{hkdf_sha256_32, TAG_SIZE};
+use crate::primitives::{TAG_SIZE, hkdf_sha256_32};
 
 pub const PAYLOAD_NONCE_SIZE: usize = 16;
 pub const CHUNK_SIZE: usize = 64 * 1024;
@@ -23,17 +23,14 @@ fn chunk_nonce(counter: u64, last: bool) -> Nonce {
 
 pub fn encrypt(plaintext: &[u8], key: &[u8; 32]) -> Vec<u8> {
     let cipher = ChaCha20Poly1305::new(key.into());
-    let mut out =
-        Vec::with_capacity(plaintext.len() + (plaintext.len() / CHUNK_SIZE + 1) * TAG_SIZE);
+    let mut out = Vec::with_capacity(plaintext.len() + (plaintext.len() / CHUNK_SIZE + 1) * TAG_SIZE);
     let mut counter: u64 = 0;
     let mut start = 0usize;
     loop {
         let end = (start + CHUNK_SIZE).min(plaintext.len());
         let last = end == plaintext.len();
         let nonce = chunk_nonce(counter, last);
-        let ct = cipher
-            .encrypt(&nonce, &plaintext[start..end])
-            .expect("ChaCha20-Poly1305 chunk encryption cannot fail");
+        let ct = cipher.encrypt(&nonce, &plaintext[start..end]).expect("ChaCha20-Poly1305 chunk encryption cannot fail");
         out.extend_from_slice(&ct);
         counter += 1;
         start = end;
@@ -78,17 +75,13 @@ where
             last = true;
             plaintext = cipher.decrypt(&chunk_nonce(counter, true), chunk).ok();
         }
-        let pt = plaintext.ok_or_else(|| {
-            AgeError::Payload("failed to decrypt and authenticate payload chunk".into())
-        })?;
+        let pt = plaintext.ok_or_else(|| AgeError::Payload("failed to decrypt and authenticate payload chunk".into()))?;
         sink(&pt);
         counter += 1;
 
         if last {
             if offset != ciphertext.len() {
-                return Err(AgeError::Payload(
-                    "trailing data after end of encrypted file".into(),
-                ));
+                return Err(AgeError::Payload("trailing data after end of encrypted file".into()));
             }
             return Ok(());
         }

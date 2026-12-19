@@ -14,23 +14,15 @@ pub fn copy_to_clipboard(config: &Config, secret: &str, label: &str) -> Result<(
         let hash_hex = sha256_hex(secret.as_bytes());
         if let Ok(exe) = std::env::current_exe() {
             let mut cmd = Command::new(exe);
-            cmd.args([
-                "__clear-clip",
-                &config.clip_time.to_string(),
-                &hash_hex,
-                &config.x_selection,
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            cmd.args(["__clear-clip", &config.clip_time.to_string(), &hash_hex, &config.x_selection])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
             let _ = cmd.spawn();
         }
     }
 
-    eprintln!(
-        "Copied {label} to clipboard. Will clear in {} seconds.",
-        config.clip_time
-    );
+    eprintln!("Copied {label} to clipboard. Will clear in {} seconds.", config.clip_time);
     Ok(())
 }
 
@@ -50,21 +42,13 @@ pub fn run_clear_clip(seconds: u64, expected_hash: &str, selection: &str) -> Res
 }
 
 fn set_clipboard_secret(secret: &str, selection: &str) -> Result<()> {
-    let mut cb = arboard::Clipboard::new()
-        .map_err(|e| CliError::msg(format!("Error: could not access clipboard: {e}")))?;
+    let mut cb = arboard::Clipboard::new().map_err(|e| CliError::msg(format!("Error: could not access clipboard: {e}")))?;
 
     #[cfg(target_os = "linux")]
     {
         use arboard::{LinuxClipboardKind, SetExtLinux};
-        let kind = if selection == "primary" {
-            LinuxClipboardKind::Primary
-        } else {
-            LinuxClipboardKind::Clipboard
-        };
-        cb.set()
-            .clipboard(kind)
-            .text(secret.to_string())
-            .map_err(|e| CliError::msg(format!("Error: could not copy to clipboard: {e}")))?;
+        let kind = if selection == "primary" { LinuxClipboardKind::Primary } else { LinuxClipboardKind::Clipboard };
+        cb.set().clipboard(kind).text(secret.to_string()).map_err(|e| CliError::msg(format!("Error: could not copy to clipboard: {e}")))?;
     }
 
     #[cfg(target_os = "windows")]
@@ -82,32 +66,23 @@ fn set_clipboard_secret(secret: &str, selection: &str) -> Result<()> {
     {
         let _ = selection;
         // Write secret via arboard and best-effort mark pasteboard concealed on macOS.
-        cb.set_text(secret.to_string())
-            .map_err(|e| CliError::msg(format!("Error: could not copy to clipboard: {e}")))?;
+        cb.set_text(secret.to_string()).map_err(|e| CliError::msg(format!("Error: could not copy to clipboard: {e}")))?;
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         let _ = selection;
-        cb.set_text(secret.to_string())
-            .map_err(|e| CliError::msg(format!("Error: could not copy to clipboard: {e}")))?;
+        cb.set_text(secret.to_string()).map_err(|e| CliError::msg(format!("Error: could not copy to clipboard: {e}")))?;
     }
 
     Ok(())
 }
 
-fn get_clipboard_text(
-    cb: &mut arboard::Clipboard,
-    selection: &str,
-) -> std::result::Result<String, arboard::Error> {
+fn get_clipboard_text(cb: &mut arboard::Clipboard, selection: &str) -> std::result::Result<String, arboard::Error> {
     #[cfg(target_os = "linux")]
     {
         use arboard::{GetExtLinux, LinuxClipboardKind};
-        let kind = if selection == "primary" {
-            LinuxClipboardKind::Primary
-        } else {
-            LinuxClipboardKind::Clipboard
-        };
+        let kind = if selection == "primary" { LinuxClipboardKind::Primary } else { LinuxClipboardKind::Clipboard };
         cb.get().clipboard(kind).text()
     }
     #[cfg(not(target_os = "linux"))]
@@ -117,18 +92,11 @@ fn get_clipboard_text(
     }
 }
 
-fn clear_clipboard(
-    cb: &mut arboard::Clipboard,
-    selection: &str,
-) -> std::result::Result<(), arboard::Error> {
+fn clear_clipboard(cb: &mut arboard::Clipboard, selection: &str) -> std::result::Result<(), arboard::Error> {
     #[cfg(target_os = "linux")]
     {
         use arboard::{ClearExtLinux, LinuxClipboardKind};
-        let kind = if selection == "primary" {
-            LinuxClipboardKind::Primary
-        } else {
-            LinuxClipboardKind::Clipboard
-        };
+        let kind = if selection == "primary" { LinuxClipboardKind::Primary } else { LinuxClipboardKind::Clipboard };
         cb.clear_with().clipboard(kind)
     }
     #[cfg(not(target_os = "linux"))]

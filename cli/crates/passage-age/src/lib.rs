@@ -26,25 +26,21 @@ pub mod xwing;
 
 use std::collections::{BTreeSet, HashSet};
 
-use rand::rngs::OsRng;
 use rand::RngCore;
+use rand::rngs::OsRng;
 use zeroize::Zeroize;
 
 pub use error::{AgeError, Result};
 pub use header::{Header, Stanza};
 pub use hybrid::{HybridIdentity, HybridRecipient};
-pub use parse::{
-    parse_identities_file, parse_identity_line, parse_recipient, parse_recipients_file,
-};
+pub use parse::{parse_identities_file, parse_identity_line, parse_recipient, parse_recipients_file};
 pub use plugin::{PluginIdentity, PluginRecipient, PluginUi, TerminalPluginUi};
 pub use scrypt_age::{ScryptIdentity, ScryptRecipient};
-pub use ssh::{
-    parse_ssh_identity, SshEd25519Identity, SshEd25519Recipient, SshRsaIdentity, SshRsaRecipient,
-};
+pub use ssh::{SshEd25519Identity, SshEd25519Recipient, SshRsaIdentity, SshRsaRecipient, parse_ssh_identity};
 pub use tag::{SoftwareTagKey, TagIdentity, TagPrivateKey, TagRecipient, TagRecipientKind};
 pub use x25519::{X25519Identity, X25519Recipient};
 
-use crate::primitives::{ct_eq, header_mac, FILE_KEY_SIZE};
+use crate::primitives::{FILE_KEY_SIZE, ct_eq, header_mac};
 
 /// Something a 16-byte age file key can be encrypted to.
 pub trait AgeRecipient: Send + Sync {
@@ -137,9 +133,7 @@ pub fn check_recipients_compatibility(recipients: &[&dyn AgeRecipient]) -> Resul
         return Err(AgeError::NoRecipients);
     }
     if recipients.len() > 1 && recipients.iter().any(|r| r.is_sole_recipient()) {
-        return Err(AgeError::IncompatibleRecipients(
-            "scrypt recipient cannot be combined with any other recipient".into(),
-        ));
+        return Err(AgeError::IncompatibleRecipients("scrypt recipient cannot be combined with any other recipient".into()));
     }
     let first_native = recipients.iter().find(|r| r.as_plugin_recipient().is_none());
     if let Some(first) = first_native {
@@ -151,21 +145,14 @@ pub fn check_recipients_compatibility(recipients: &[&dyn AgeRecipient]) -> Resul
     Ok(())
 }
 
-fn check_label_match(
-    expected: &BTreeSet<String>,
-    actual: &BTreeSet<String>,
-    first_desc: &str,
-    other_desc: &str,
-) -> Result<()> {
+fn check_label_match(expected: &BTreeSet<String>, actual: &BTreeSet<String>, first_desc: &str, other_desc: &str) -> Result<()> {
     if expected != actual {
         if expected.contains("postquantum") != actual.contains("postquantum") {
             return Err(AgeError::IncompatibleRecipients(
                 "can't mix post-quantum and classic recipients, or the file would be vulnerable to quantum computers".into(),
             ));
         }
-        return Err(AgeError::IncompatibleRecipients(format!(
-            "recipients {first_desc} and {other_desc} can't be mixed"
-        )));
+        return Err(AgeError::IncompatibleRecipients(format!("recipients {first_desc} and {other_desc} can't be mixed")));
     }
     Ok(())
 }
@@ -198,13 +185,7 @@ pub fn encrypt(plaintext: &[u8], recipients: &[&dyn AgeRecipient], armor_output:
                     .filter(|cand| cand.plugin_name() == pr.plugin_name())
                     .map(|cand| cand.encoded())
                     .collect();
-                let (plugin_stanzas, plugin_labels) = plugin::wrap_plugin_recipients(
-                    pr.plugin_name(),
-                    &batch_encoded,
-                    &file_key,
-                    pr.ui(),
-                    pr.resolver(),
-                )?;
+                let (plugin_stanzas, plugin_labels) = plugin::wrap_plugin_recipients(pr.plugin_name(), &batch_encoded, &file_key, pr.ui(), pr.resolver())?;
                 if let Some((ref exp, ref first_desc)) = expected_labels {
                     check_label_match(exp, &plugin_labels, first_desc, &pr.encoded())?;
                 } else {
@@ -229,10 +210,7 @@ pub fn encrypt(plaintext: &[u8], recipients: &[&dyn AgeRecipient], armor_output:
         return Err(e);
     }
 
-    let mut header = Header {
-        stanzas,
-        mac: [0u8; 32],
-    };
+    let mut header = Header { stanzas, mac: [0u8; 32] };
     header.mac = header_mac(&file_key, &header);
 
     let mut payload_nonce = [0u8; payload::PAYLOAD_NONCE_SIZE];
@@ -245,11 +223,7 @@ pub fn encrypt(plaintext: &[u8], recipients: &[&dyn AgeRecipient], armor_output:
     out.extend_from_slice(&payload::encrypt(plaintext, &stream_key));
     stream_key.zeroize();
 
-    if armor_output {
-        Ok(armor::encode(&out))
-    } else {
-        Ok(out)
-    }
+    if armor_output { Ok(armor::encode(&out)) } else { Ok(out) }
 }
 
 /// Decrypts an age file (binary or ASCII-armored) using the first matching identity.
@@ -262,11 +236,7 @@ pub fn decrypt(ciphertext: &[u8], identities: &[&dyn AgeIdentity]) -> Result<Vec
 /// Streaming decryption: `sink` receives authenticated plaintext chunks in order.
 /// If this returns `Err(AgeError::Payload(_))`, chunks already passed to `sink` are authentic
 /// but incomplete.
-pub fn decrypt_streaming<F>(
-    ciphertext: &[u8],
-    identities: &[&dyn AgeIdentity],
-    sink: F,
-) -> Result<()>
+pub fn decrypt_streaming<F>(ciphertext: &[u8], identities: &[&dyn AgeIdentity], sink: F) -> Result<()>
 where
     F: FnMut(&[u8]),
 {
@@ -322,13 +292,7 @@ fn unwrap_file_key(header: &Header, identities: &[&dyn AgeIdentity]) -> Result<V
                 .filter(|cand| cand.plugin_name() == pi.plugin_name())
                 .map(|cand| cand.encoded().to_string())
                 .collect();
-            plugin::unwrap_plugin_identities(
-                pi.plugin_name(),
-                &batch_encoded,
-                &header.stanzas,
-                pi.ui(),
-                pi.resolver(),
-            )
+            plugin::unwrap_plugin_identities(pi.plugin_name(), &batch_encoded, &header.stanzas, pi.ui(), pi.resolver())
         } else {
             identity.unwrap(&header.stanzas)
         };
@@ -346,10 +310,6 @@ fn unwrap_file_key(header: &Header, identities: &[&dyn AgeIdentity]) -> Result<V
         return Ok(file_key);
     }
 
-    let stanza_types = header
-        .stanzas
-        .iter()
-        .map(|s| s.stanza_type.clone())
-        .collect();
+    let stanza_types = header.stanzas.iter().map(|s| s.stanza_type.clone()).collect();
     Err(AgeError::NoIdentityMatch(stanza_types))
 }

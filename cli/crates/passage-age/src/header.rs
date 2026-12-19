@@ -18,11 +18,7 @@ pub struct Stanza {
 
 impl Stanza {
     pub fn new(stanza_type: impl Into<String>, args: Vec<String>, body: Vec<u8>) -> Self {
-        Self {
-            stanza_type: stanza_type.into(),
-            args,
-            body,
-        }
+        Self { stanza_type: stanza_type.into(), args, body }
     }
 
     /// Encodes this stanza in age wire format (used by both file headers and `age-plugin` stdio).
@@ -90,13 +86,8 @@ impl Header {
         let limit = data.len().min(MAX_HEADER_BYTES + 1);
         let mut reader = LineReader::new(&data[..limit]);
 
-        let intro = reader.read_line().ok_or_else(|| {
-            AgeError::Header(if data.is_empty() {
-                "file is empty".into()
-            } else {
-                "unexpected EOF reading intro".into()
-            })
-        })?;
+        let intro =
+            reader.read_line().ok_or_else(|| AgeError::Header(if data.is_empty() { "file is empty".into() } else { "unexpected EOF reading intro".into() }))?;
         if intro != INTRO {
             return Err(AgeError::Header("unexpected intro".into()));
         }
@@ -107,17 +98,13 @@ impl Header {
                 return Err(AgeError::Header("unexpected EOF".into()));
             }
             if reader.peek(3) == b"---" {
-                let line = reader
-                    .read_line()
-                    .ok_or_else(|| AgeError::Header("unexpected EOF in closing line".into()))?;
+                let line = reader.read_line().ok_or_else(|| AgeError::Header("unexpected EOF in closing line".into()))?;
                 let (prefix, args) = split_args(line);
                 let args = match (prefix, args) {
                     ("---", Some(a)) if a.len() == 1 => a,
                     _ => return Err(AgeError::Header("malformed closing line".into())),
                 };
-                let mac_bytes = base64_strict::decode(&args[0])
-                    .filter(|b| b.len() == 32)
-                    .ok_or_else(|| AgeError::Header("malformed MAC".into()))?;
+                let mac_bytes = base64_strict::decode(&args[0]).filter(|b| b.len() == 32).ok_or_else(|| AgeError::Header("malformed MAC".into()))?;
                 if stanzas.is_empty() {
                     return Err(AgeError::Header("no recipient stanzas".into()));
                 }
@@ -137,9 +124,7 @@ impl Header {
 }
 
 pub(crate) fn parse_stanza(reader: &mut LineReader<'_>) -> Result<Stanza> {
-    let line = reader
-        .read_line()
-        .ok_or_else(|| AgeError::Header("unexpected EOF in stanza".into()))?;
+    let line = reader.read_line().ok_or_else(|| AgeError::Header("unexpected EOF in stanza".into()))?;
     let (prefix, args) = split_args(line);
     let mut args = match (prefix, args) {
         ("->", Some(a)) if !a.is_empty() => a,
@@ -149,23 +134,16 @@ pub(crate) fn parse_stanza(reader: &mut LineReader<'_>) -> Result<Stanza> {
 
     let mut body = Vec::new();
     loop {
-        let line = reader
-            .read_line()
-            .ok_or_else(|| AgeError::Header("unexpected EOF in stanza body".into()))?;
+        let line = reader.read_line().ok_or_else(|| AgeError::Header("unexpected EOF in stanza body".into()))?;
         let line_no_nl = &line[..line.len() - 1];
-        let chunk = base64_strict::decode(line_no_nl)
-            .ok_or_else(|| AgeError::Header("malformed stanza body line".into()))?;
+        let chunk = base64_strict::decode(line_no_nl).ok_or_else(|| AgeError::Header("malformed stanza body line".into()))?;
         if chunk.len() > BYTES_PER_LINE {
             return Err(AgeError::Header("stanza body line too long".into()));
         }
         let chunk_len = chunk.len();
         body.extend_from_slice(&chunk);
         if chunk_len < BYTES_PER_LINE {
-            return Ok(Stanza {
-                stanza_type,
-                args,
-                body,
-            });
+            return Ok(Stanza { stanza_type, args, body });
         }
     }
 }
@@ -186,10 +164,7 @@ pub(crate) fn split_args(line: &[u8]) -> (&str, Option<Vec<String>>) {
     if parts.len() > MAX_STANZA_ARGS + 1 || !parts.iter().all(|p| is_valid_arg(p)) {
         return (prefix, None);
     }
-    let args = parts
-        .into_iter()
-        .map(|p| String::from_utf8(p.to_vec()).expect("VCHAR is valid ASCII/UTF-8"))
-        .collect();
+    let args = parts.into_iter().map(|p| String::from_utf8(p.to_vec()).expect("VCHAR is valid ASCII/UTF-8")).collect();
     (prefix, Some(args))
 }
 

@@ -19,11 +19,7 @@ pub struct CliMeta {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum AskReply {
-    Ok {
-        secret: String,
-        kind: String,
-        entry: String,
-    },
+    Ok { secret: String, kind: String, entry: String },
     Cancelled,
 }
 
@@ -41,13 +37,7 @@ pub enum PairAction {
         recipient_classic: Option<String>,
     },
     /// Flow B: Phone has store -> Phone added Desktop, re-encrypted, and pushed.
-    AddedToPhoneStore {
-        device_name: String,
-        store_mode: String,
-        git_remote: String,
-        branch: String,
-        reencrypted: u64,
-    },
+    AddedToPhoneStore { device_name: String, store_mode: String, git_remote: String, branch: String, reencrypted: u64 },
 }
 
 /// Encrypted App -> CLI reply payload for `passage pair`.

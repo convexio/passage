@@ -12,15 +12,13 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Extension, Path, Query, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use passage_protocol::types::{
-    SessionCreateRequest, SessionGetResponse, SessionReplyGet, SessionReplyPost,
-};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use passage_protocol::types::{SessionCreateRequest, SessionGetResponse, SessionReplyGet, SessionReplyPost};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -198,11 +196,7 @@ struct RateLimiter {
 
 impl RateLimiter {
     fn new(rate_per_min: u32, burst: u32) -> Self {
-        Self {
-            rate_per_sec: f64::from(rate_per_min) / 60.0,
-            burst: f64::from(burst.max(1)),
-            buckets: HashMap::new(),
-        }
+        Self { rate_per_sec: f64::from(rate_per_min) / 60.0, burst: f64::from(burst.max(1)), buckets: HashMap::new() }
     }
 
     fn allow(&mut self, ip: IpAddr, now: Instant) -> bool {
@@ -211,16 +205,10 @@ impl RateLimiter {
         }
         if self.buckets.len() > 8192 {
             let stale_cutoff = Duration::from_secs(300);
-            self.buckets
-                .retain(|_, b| now.saturating_duration_since(b.last_refill) < stale_cutoff);
+            self.buckets.retain(|_, b| now.saturating_duration_since(b.last_refill) < stale_cutoff);
         }
-        let bucket = self.buckets.entry(ip).or_insert(TokenBucket {
-            tokens: self.burst,
-            last_refill: now,
-        });
-        let elapsed = now
-            .saturating_duration_since(bucket.last_refill)
-            .as_secs_f64();
+        let bucket = self.buckets.entry(ip).or_insert(TokenBucket { tokens: self.burst, last_refill: now });
+        let elapsed = now.saturating_duration_since(bucket.last_refill).as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * self.rate_per_sec).min(self.burst);
         bucket.last_refill = now;
 
@@ -234,8 +222,7 @@ impl RateLimiter {
 
     fn sweep(&mut self, now: Instant) {
         let stale_cutoff = Duration::from_secs(300);
-        self.buckets
-            .retain(|_, b| now.saturating_duration_since(b.last_refill) < stale_cutoff);
+        self.buckets.retain(|_, b| now.saturating_duration_since(b.last_refill) < stale_cutoff);
     }
 }
 
@@ -261,12 +248,7 @@ impl AppState {
             }
         });
         let rate_limiter = RateLimiter::new(config.rate_limit_per_min, config.rate_limit_burst);
-        Self {
-            config,
-            sessions: Mutex::new(HashMap::new()),
-            rate_limiter: Mutex::new(rate_limiter),
-            aasa_json: aasa.to_string(),
-        }
+        Self { config, sessions: Mutex::new(HashMap::new()), rate_limiter: Mutex::new(rate_limiter), aasa_json: aasa.to_string() }
     }
 
     fn reap_expired(&self) -> usize {
@@ -299,6 +281,7 @@ pub fn router(config: Config) -> Router {
 
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
         .route("/.well-known/apple-app-site-association", get(aasa))
         .route("/r", get(landing_page))
         .route("/v1/sessions", post(create_session))
@@ -325,29 +308,20 @@ fn spawn_reaper(handle: &tokio::runtime::Handle, weak: Weak<AppState>, interval:
 }
 
 async fn healthz() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/plain; charset=utf-8"),
-        )],
-        "ok",
-    )
+    (StatusCode::OK, [(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))], "ok")
+}
+
+async fn readyz(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    if state.sessions.is_poisoned() || state.rate_limiter.is_poisoned() {
+        return (StatusCode::SERVICE_UNAVAILABLE, [(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))], "not ready");
+    }
+    (StatusCode::OK, [(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))], "ok")
 }
 
 async fn aasa(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     (
         StatusCode::OK,
-        [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/json"),
-            ),
-            (
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=3600"),
-            ),
-        ],
+        [(header::CONTENT_TYPE, HeaderValue::from_static("application/json")), (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600"))],
         state.aasa_json.clone(),
     )
 }
@@ -356,18 +330,9 @@ async fn landing_page() -> impl IntoResponse {
     (
         StatusCode::OK,
         [
-            (
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=3600"),
-            ),
-            (
-                header::REFERRER_POLICY,
-                HeaderValue::from_static("no-referrer"),
-            ),
-            (
-                header::CONTENT_SECURITY_POLICY,
-                HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'"),
-            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600")),
+            (header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")),
+            (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'")),
         ],
         Html(LANDING_HTML),
     )
@@ -386,14 +351,11 @@ fn client_ip(headers: &HeaderMap, peer: Option<Extension<ConnectInfo<SocketAddr>
             return ip;
         }
     }
-    peer.map(|Extension(ConnectInfo(addr))| addr.ip())
-        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+    peer.map(|Extension(ConnectInfo(addr))| addr.ip()).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
 }
 
 fn decode_fixed<const N: usize>(b64: &str) -> Result<[u8; N], StatusCode> {
-    let bytes = URL_SAFE_NO_PAD
-        .decode(b64)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let bytes = URL_SAFE_NO_PAD.decode(b64).map_err(|_| StatusCode::BAD_REQUEST)?;
     if bytes.len() != N {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -403,17 +365,9 @@ fn decode_fixed<const N: usize>(b64: &str) -> Result<[u8; N], StatusCode> {
 }
 
 fn decode_bearer_token(headers: &HeaderMap) -> Result<[u8; TOKEN_LEN], StatusCode> {
-    let auth = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let token_b64 = auth
-        .strip_prefix("Bearer ")
-        .or_else(|| auth.strip_prefix("bearer "))
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let bytes = URL_SAFE_NO_PAD
-        .decode(token_b64.trim())
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;
+    let token_b64 = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")).ok_or(StatusCode::UNAUTHORIZED)?;
+    let bytes = URL_SAFE_NO_PAD.decode(token_b64.trim()).map_err(|_| StatusCode::UNAUTHORIZED)?;
     if bytes.len() != TOKEN_LEN {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -494,18 +448,8 @@ async fn create_session(
         }
     }
 
-    sessions.insert(
-        sid,
-        SessionEntry {
-            pk_cli,
-            cli_meta,
-            wtok_hash,
-            rtok_hash,
-            reply: None,
-            expires_at: now + state.config.ttl,
-            notify: Arc::new(Notify::new()),
-        },
-    );
+    sessions
+        .insert(sid, SessionEntry { pk_cli, cli_meta, wtok_hash, rtok_hash, reply: None, expires_at: now + state.config.ttl, notify: Arc::new(Notify::new()) });
 
     StatusCode::CREATED
 }
@@ -530,24 +474,11 @@ async fn get_session(State(state): State<Arc<AppState>>, Path(sid_b64): Path<Str
         return StatusCode::CONFLICT.into_response();
     }
 
-    let resp = SessionGetResponse {
-        pk_cli: URL_SAFE_NO_PAD.encode(&entry.pk_cli),
-        cli_meta: entry.cli_meta.as_ref().map(|m| URL_SAFE_NO_PAD.encode(m)),
-    };
-    (
-        StatusCode::OK,
-        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
-        Json(resp),
-    )
-        .into_response()
+    let resp = SessionGetResponse { pk_cli: URL_SAFE_NO_PAD.encode(&entry.pk_cli), cli_meta: entry.cli_meta.as_ref().map(|m| URL_SAFE_NO_PAD.encode(m)) };
+    (StatusCode::OK, [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], Json(resp)).into_response()
 }
 
-async fn post_reply(
-    State(state): State<Arc<AppState>>,
-    Path(sid_b64): Path<String>,
-    headers: HeaderMap,
-    Json(body): Json<SessionReplyPost>,
-) -> StatusCode {
+async fn post_reply(State(state): State<Arc<AppState>>, Path(sid_b64): Path<String>, headers: HeaderMap, Json(body): Json<SessionReplyPost>) -> StatusCode {
     let Ok(sid) = decode_fixed::<SID_LEN>(&sid_b64) else {
         return StatusCode::BAD_REQUEST;
     };
@@ -592,12 +523,7 @@ struct WaitQuery {
     wait: Option<u64>,
 }
 
-async fn get_reply(
-    State(state): State<Arc<AppState>>,
-    Path(sid_b64): Path<String>,
-    Query(query): Query<WaitQuery>,
-    headers: HeaderMap,
-) -> Response {
+async fn get_reply(State(state): State<Arc<AppState>>, Path(sid_b64): Path<String>, Query(query): Query<WaitQuery>, headers: HeaderMap) -> Response {
     let Ok(sid) = decode_fixed::<SID_LEN>(&sid_b64) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -634,11 +560,7 @@ async fn get_reply(
                 drop(removed);
                 let mut reply_bytes = reply_bytes;
                 reply_bytes.zeroize();
-                return (
-                    StatusCode::OK,
-                    [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
-                    Json(SessionReplyGet { reply: reply_b64 }),
-                )
+                return (StatusCode::OK, [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], Json(SessionReplyGet { reply: reply_b64 }))
                     .into_response();
             }
 

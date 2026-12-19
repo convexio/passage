@@ -6,7 +6,7 @@ use crate::error::{AgeError, Result};
 use crate::header::Stanza;
 use crate::primitives::{FILE_KEY_SIZE, TAG_SIZE};
 use crate::xwing::{self, ENCAPSULATED_KEY_SIZE, SEED_SIZE};
-use crate::{unwrap_first, AgeIdentity, AgeRecipient};
+use crate::{AgeIdentity, AgeRecipient, unwrap_first};
 
 const PQ_LABEL: &[u8] = b"age-encryption.org/mlkem768x25519";
 
@@ -24,9 +24,7 @@ impl HybridRecipient {
     pub fn parse(s: &str) -> Result<Self> {
         let (hrp, data) = bech32_age::decode(s)?;
         if hrp != "age1pq" {
-            return Err(AgeError::InvalidEncoding(format!(
-                "malformed recipient: invalid type {hrp}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("malformed recipient: invalid type {hrp}")));
         }
         let pk = xwing::PublicKey::from_bytes(&data)?;
         Ok(Self { public_key: pk })
@@ -40,11 +38,7 @@ impl HybridRecipient {
 impl AgeRecipient for HybridRecipient {
     fn wrap(&self, file_key: &[u8]) -> Result<Vec<Stanza>> {
         let (enc, body) = xwing::hpke_seal_base(&self.public_key, PQ_LABEL, &[], file_key)?;
-        Ok(vec![Stanza::new(
-            "mlkem768x25519",
-            vec![base64_strict::encode(&enc)],
-            body,
-        )])
+        Ok(vec![Stanza::new("mlkem768x25519", vec![base64_strict::encode(&enc)], body)])
     }
 
     fn labels(&self) -> BTreeSet<String> {
@@ -63,23 +57,17 @@ pub struct HybridIdentity {
 
 impl HybridIdentity {
     pub fn generate() -> Self {
-        Self {
-            secret_key: xwing::SecretKey::generate(),
-        }
+        Self { secret_key: xwing::SecretKey::generate() }
     }
 
     pub fn from_seed(seed: [u8; SEED_SIZE]) -> Self {
-        Self {
-            secret_key: xwing::SecretKey::from_seed(seed),
-        }
+        Self { secret_key: xwing::SecretKey::from_seed(seed) }
     }
 
     pub fn parse(s: &str) -> Result<Self> {
         let (hrp, data) = bech32_age::decode(s)?;
         if hrp != "AGE-SECRET-KEY-PQ-" {
-            return Err(AgeError::InvalidEncoding(format!(
-                "malformed secret key: unknown type {hrp}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("malformed secret key: unknown type {hrp}")));
         }
         if data.len() != SEED_SIZE {
             return Err(AgeError::InvalidEncoding("malformed secret key".into()));
@@ -102,18 +90,14 @@ impl HybridIdentity {
             return Err(AgeError::IncorrectIdentity);
         }
         if stanza.args.len() != 1 {
-            return Err(AgeError::Header(
-                "invalid mlkem768x25519 recipient block".into(),
-            ));
+            return Err(AgeError::Header("invalid mlkem768x25519 recipient block".into()));
         }
         let enc = base64_strict::decode(&stanza.args[0])
             .filter(|b| b.len() == ENCAPSULATED_KEY_SIZE)
             .ok_or_else(|| AgeError::Header("invalid mlkem768x25519 recipient block".into()))?;
         // Check body length before decrypting to avoid partitioning oracles.
         if stanza.body.len() != FILE_KEY_SIZE + TAG_SIZE {
-            return Err(AgeError::Header(
-                "encrypted file key has unexpected length".into(),
-            ));
+            return Err(AgeError::Header("encrypted file key has unexpected length".into()));
         }
         xwing::hpke_open_base(&self.secret_key, &enc, PQ_LABEL, &[], &stanza.body)
     }

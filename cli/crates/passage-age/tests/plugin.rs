@@ -7,10 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use passage_age::bech32_age;
-use passage_age::{
-    decrypt, encrypt, AgeError, HybridIdentity, PluginIdentity, PluginRecipient, PluginUi, Result,
-    X25519Identity,
-};
+use passage_age::{AgeError, HybridIdentity, PluginIdentity, PluginRecipient, PluginUi, Result, X25519Identity, decrypt, encrypt};
 
 struct MockUi {
     messages: Mutex<Vec<String>>,
@@ -43,11 +40,7 @@ impl PluginUi for MockUi {
     }
 
     fn confirm(&self, message: &str, yes: &str, no: Option<&str>) -> Result<bool> {
-        self.confirm_calls.lock().unwrap().push((
-            message.to_string(),
-            yes.to_string(),
-            no.map(str::to_string),
-        ));
+        self.confirm_calls.lock().unwrap().push((message.to_string(), yes.to_string(), no.map(str::to_string)));
         Ok(self.confirm_answer)
     }
 
@@ -66,11 +59,7 @@ impl PluginUi for MockUi {
 /// and `identity-v1`, exercising `msg`, `confirm`, `request-secret`, `request-public`,
 /// GREASE/unknown commands, `labels`, multi-identity batching, and multi-stanza unwrapping.
 fn write_mock_plugin(extra_label: Option<&str>) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!(
-        "passage-age-plugin-test-{}-{}",
-        std::process::id(),
-        rand::random::<u64>()
-    ));
+    let dir = std::env::temp_dir().join(format!("passage-age-plugin-test-{}-{}", std::process::id(), rand::random::<u64>()));
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("age-plugin-mock");
 
@@ -216,8 +205,7 @@ elif mode == "--age-plugin=identity-v1":
 fn plugin_recipient_v1_and_identity_v1_full_round_trip() {
     let (dir, script) = write_mock_plugin(None);
     let script_clone = script.clone();
-    let resolver: Arc<dyn Fn(&str) -> PathBuf + Send + Sync> =
-        Arc::new(move |_| script_clone.clone());
+    let resolver: Arc<dyn Fn(&str) -> PathBuf + Send + Sync> = Arc::new(move |_| script_clone.clone());
 
     let ui = Arc::new(MockUi::new(true, "123456", "work"));
 
@@ -241,26 +229,10 @@ fn plugin_recipient_v1_and_identity_v1_full_round_trip() {
     assert_eq!(pt, message);
 
     // Verify all UI callbacks were invoked once (confirming single batched invocation!).
-    assert_eq!(
-        *ui.messages.lock().unwrap(),
-        vec!["batched 2 identities".to_string()]
-    );
-    assert_eq!(
-        *ui.confirm_calls.lock().unwrap(),
-        vec![(
-            "Touch token?".to_string(),
-            "Allow".to_string(),
-            Some("Deny".to_string())
-        )]
-    );
-    assert_eq!(
-        *ui.secret_calls.lock().unwrap(),
-        vec!["Enter PIN".to_string()]
-    );
-    assert_eq!(
-        *ui.public_calls.lock().unwrap(),
-        vec!["Enter label".to_string()]
-    );
+    assert_eq!(*ui.messages.lock().unwrap(), vec!["batched 2 identities".to_string()]);
+    assert_eq!(*ui.confirm_calls.lock().unwrap(), vec![("Touch token?".to_string(), "Allow".to_string(), Some("Deny".to_string()))]);
+    assert_eq!(*ui.secret_calls.lock().unwrap(), vec!["Enter PIN".to_string()]);
+    assert_eq!(*ui.public_calls.lock().unwrap(), vec!["Enter label".to_string()]);
 
     // Also verify user denial surfaces a Plugin error cleanly.
     let deny_ui = Arc::new(MockUi::new(false, "123456", "work"));
@@ -277,8 +249,7 @@ fn plugin_recipient_v1_and_identity_v1_full_round_trip() {
 fn plugin_extension_labels_enforces_pq_consistency() {
     let (dir, script) = write_mock_plugin(Some("postquantum"));
     let script_clone = script.clone();
-    let resolver: Arc<dyn Fn(&str) -> PathBuf + Send + Sync> =
-        Arc::new(move |_| script_clone.clone());
+    let resolver: Arc<dyn Fn(&str) -> PathBuf + Send + Sync> = Arc::new(move |_| script_clone.clone());
     let ui = Arc::new(MockUi::new(true, "123456", "work"));
 
     let r_str = bech32_age::encode("age1mock", &[9, 8, 7, 6]).unwrap();
@@ -286,10 +257,7 @@ fn plugin_extension_labels_enforces_pq_consistency() {
 
     // Mixing PQ plugin recipient with classic X25519 must fail!
     let classic = X25519Identity::generate().recipient();
-    assert!(matches!(
-        encrypt(b"nope", &[&classic, &pq_plugin_recip], false),
-        Err(AgeError::IncompatibleRecipients(_))
-    ));
+    assert!(matches!(encrypt(b"nope", &[&classic, &pq_plugin_recip], false), Err(AgeError::IncompatibleRecipients(_))));
 
     // Combining PQ plugin recipient with native PQ HybridRecipient succeeds!
     let pq_native = HybridIdentity::generate();

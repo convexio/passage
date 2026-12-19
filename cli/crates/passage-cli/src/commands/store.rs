@@ -4,12 +4,9 @@ use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use passage_age::{
-    check_recipients_compatibility, parse_recipient, parse_recipients_file, AgeIdentity,
-    AgeRecipient, HybridIdentity, X25519Identity,
-};
-use rand::rngs::OsRng;
+use passage_age::{AgeIdentity, AgeRecipient, HybridIdentity, X25519Identity, check_recipients_compatibility, parse_recipient, parse_recipients_file};
 use rand::RngCore;
+use rand::rngs::OsRng;
 use rayon::prelude::*;
 use regex::RegexBuilder;
 use walkdir::WalkDir;
@@ -17,17 +14,11 @@ use zeroize::Zeroize;
 
 use crate::cli::{GenerateArgs, InsertArgs, RecipientsCommand, ShowArgs};
 use crate::clipboard::copy_to_clipboard;
-use crate::config::{
-    check_sneaky_path, local_hostname, set_mode_600, today_iso, use_color, yesno, CliError, Config,
-    Result,
-};
+use crate::config::{CliError, Config, Result, check_sneaky_path, local_hostname, set_mode_600, today_iso, use_color, yesno};
 use crate::crypto::{
-    atomic_write, decrypt_file_with, encrypt_to_file, find_recipients_file, has_plugin_identity,
-    load_identities, resolve_recipient_source, SecureTempDir,
+    SecureTempDir, atomic_write, decrypt_file_with, encrypt_to_file, find_recipients_file, has_plugin_identity, load_identities, resolve_recipient_source,
 };
-use crate::git::{
-    find_git_dir, git_add_all_and_commit, git_add_and_commit, git_init_store, git_rm_and_commit,
-};
+use crate::git::{find_git_dir, git_add_all_and_commit, git_add_and_commit, git_init_store, git_rm_and_commit};
 use crate::otp::Otp;
 use crate::qr_render::render_qr;
 use crate::tree::print_tree;
@@ -42,11 +33,7 @@ pub fn cmd_show(config: &Config, args: ShowArgs) -> Result<()> {
         None
     } else {
         let p = config.entry_file(trimmed);
-        if p.is_file() {
-            Some(p)
-        } else {
-            None
-        }
+        if p.is_file() { Some(p) } else { None }
     };
 
     if let Some(passfile) = passfile {
@@ -62,23 +49,13 @@ pub fn cmd_show(config: &Config, args: ShowArgs) -> Result<()> {
         let line_num = args.clip.or(args.qrcode).unwrap_or(1);
         if line_num == 0 {
             plaintext.zeroize();
-            return Err(CliError::msg(
-                "Clip location '0' must be a positive line number.",
-            ));
+            return Err(CliError::msg("Clip location '0' must be a positive line number."));
         }
         let text = String::from_utf8_lossy(&plaintext);
-        let selected = text
-            .lines()
-            .nth(line_num - 1)
-            .map(|s| s.trim_end_matches('\r').to_string())
-            .filter(|s| !s.is_empty());
+        let selected = text.lines().nth(line_num - 1).map(|s| s.trim_end_matches('\r').to_string()).filter(|s| !s.is_empty());
         plaintext.zeroize();
 
-        let mut secret = selected.ok_or_else(|| {
-            CliError::msg(format!(
-                "There is no password to put on the clipboard at line {line_num}."
-            ))
-        })?;
+        let mut secret = selected.ok_or_else(|| CliError::msg(format!("There is no password to put on the clipboard at line {line_num}.")))?;
 
         let res = if args.clip.is_some() {
             copy_to_clipboard(config, &secret, trimmed)
@@ -94,11 +71,7 @@ pub fn cmd_show(config: &Config, args: ShowArgs) -> Result<()> {
 
     let dir = config.entry_path(trimmed);
     if dir.is_dir() {
-        let header = if trimmed.is_empty() {
-            "Passage".to_string()
-        } else {
-            trimmed.to_string()
-        };
+        let header = if trimmed.is_empty() { "Passage".to_string() } else { trimmed.to_string() };
         let mut stdout = io::stdout().lock();
         let color = use_color(io::stdout().is_terminal());
         print_tree(&mut stdout, &dir, &header, None, color)?;
@@ -108,9 +81,7 @@ pub fn cmd_show(config: &Config, args: ShowArgs) -> Result<()> {
     if trimmed.is_empty() {
         Err(CliError::msg("Error: password store is empty."))
     } else {
-        Err(CliError::msg(format!(
-            "Error: {raw_path} is not in the password store."
-        )))
+        Err(CliError::msg(format!("Error: {raw_path} is not in the password store.")))
     }
 }
 
@@ -168,15 +139,11 @@ fn parse_grep_args(args: &[String]) -> Result<GrepOpts> {
                     opts.color_mode = Some(s.trim_start_matches("--colour=").to_string());
                 }
                 "--regexp" => {
-                    let pat = iter
-                        .next()
-                        .ok_or_else(|| CliError::msg("Error: --regexp requires a pattern"))?;
+                    let pat = iter.next().ok_or_else(|| CliError::msg("Error: --regexp requires a pattern"))?;
                     opts.patterns.push(pat.clone());
                 }
                 other => {
-                    return Err(CliError::msg(format!(
-                        "Error: unsupported grep option '{other}'"
-                    )));
+                    return Err(CliError::msg(format!("Error: unsupported grep option '{other}'")));
                 }
             }
             continue;
@@ -199,17 +166,13 @@ fn parse_grep_args(args: &[String]) -> Result<GrepOpts> {
                         if !rest.is_empty() {
                             opts.patterns.push(rest);
                         } else {
-                            let pat = iter
-                                .next()
-                                .ok_or_else(|| CliError::msg("Error: -e requires a pattern"))?;
+                            let pat = iter.next().ok_or_else(|| CliError::msg("Error: -e requires a pattern"))?;
                             opts.patterns.push(pat.clone());
                         }
                         break;
                     }
                     other => {
-                        return Err(CliError::msg(format!(
-                            "Error: unsupported grep flag '-{other}'"
-                        )));
+                        return Err(CliError::msg(format!("Error: unsupported grep flag '-{other}'")));
                     }
                 }
                 i += 1;
@@ -220,9 +183,7 @@ fn parse_grep_args(args: &[String]) -> Result<GrepOpts> {
     }
 
     if opts.patterns.is_empty() {
-        return Err(CliError::msg(
-            "Usage: passage grep [GREPOPTIONS] search-string",
-        ));
+        return Err(CliError::msg("Usage: passage grep [GREPOPTIONS] search-string"));
     }
     Ok(opts)
 }
@@ -233,34 +194,19 @@ pub fn cmd_grep(config: &Config, args: &[String]) -> Result<()> {
         .patterns
         .iter()
         .map(|p| {
-            let body = if opts.fixed_strings {
-                regex::escape(p)
-            } else {
-                p.clone()
-            };
-            if opts.word_regexp {
-                format!(r"\b(?:{body})\b")
-            } else {
-                body
-            }
+            let body = if opts.fixed_strings { regex::escape(p) } else { p.clone() };
+            if opts.word_regexp { format!(r"\b(?:{body})\b") } else { body }
         })
         .collect::<Vec<_>>()
         .join("|");
 
-    let re = RegexBuilder::new(&combined)
-        .case_insensitive(opts.ignore_case)
-        .build()
-        .map_err(|e| CliError::msg(format!("Error: invalid grep pattern: {e}")))?;
+    let re = RegexBuilder::new(&combined).case_insensitive(opts.ignore_case).build().map_err(|e| CliError::msg(format!("Error: invalid grep pattern: {e}")))?;
 
     if !config.store_dir.is_dir() {
         return Err(CliError::msg("Error: password store is empty."));
     }
 
-    let identities = if config.age_bin.is_none() {
-        Some(load_identities(config)?)
-    } else {
-        None
-    };
+    let identities = if config.age_bin.is_none() { Some(load_identities(config)?) } else { None };
 
     let files = collect_age_files(&config.store_dir, true);
     let color = match opts.color_mode.as_deref() {
@@ -278,21 +224,13 @@ pub fn cmd_grep(config: &Config, args: &[String]) -> Result<()> {
         for (idx, raw_line) in text.lines().enumerate() {
             let line = raw_line.trim_end_matches('\r');
             let is_match = re.is_match(line);
-            let keep = if opts.invert_match {
-                !is_match
-            } else {
-                is_match
-            };
+            let keep = if opts.invert_match { !is_match } else { is_match };
             if keep {
                 match_count += 1;
                 if opts.files_with_matches || opts.count_only {
                     continue;
                 }
-                let formatted = if color && !opts.invert_match {
-                    re.replace_all(line, "\x1b[1;31m$0\x1b[0m").into_owned()
-                } else {
-                    line.to_string()
-                };
+                let formatted = if color && !opts.invert_match { re.replace_all(line, "\x1b[1;31m$0\x1b[0m").into_owned() } else { line.to_string() };
                 if opts.line_number {
                     matched_lines.push(format!("{}:{formatted}", idx + 1));
                 } else {
@@ -305,11 +243,7 @@ pub fn cmd_grep(config: &Config, args: &[String]) -> Result<()> {
         if match_count == 0 {
             return None;
         }
-        let rel = path
-            .strip_prefix(&config.store_dir)
-            .ok()?
-            .to_string_lossy()
-            .replace('\\', "/");
+        let rel = path.strip_prefix(&config.store_dir).ok()?.to_string_lossy().replace('\\', "/");
         let display = rel.strip_suffix(".age").unwrap_or(&rel).to_string();
         if opts.count_only {
             matched_lines.push(match_count.to_string());
@@ -317,16 +251,10 @@ pub fn cmd_grep(config: &Config, args: &[String]) -> Result<()> {
         Some((display, matched_lines))
     };
 
-    let sequential = identities
-        .as_deref()
-        .map(has_plugin_identity)
-        .unwrap_or(false);
+    let sequential = identities.as_deref().map(has_plugin_identity).unwrap_or(false);
 
-    let mut results: Vec<(String, Vec<String>)> = if sequential {
-        files.iter().filter_map(process_one).collect()
-    } else {
-        files.par_iter().filter_map(process_one).collect()
-    };
+    let mut results: Vec<(String, Vec<String>)> =
+        if sequential { files.iter().filter_map(process_one).collect() } else { files.par_iter().filter_map(process_one).collect() };
     results.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut stdout = io::stdout().lock();
@@ -359,12 +287,7 @@ pub fn cmd_insert(config: &Config, args: InsertArgs) -> Result<()> {
     }
 
     let passfile = config.entry_file(path);
-    if !args.force
-        && passfile.exists()
-        && !yesno(&format!(
-            "An entry already exists for {path}. Overwrite it?"
-        ))?
-    {
+    if !args.force && passfile.exists() && !yesno(&format!("An entry already exists for {path}. Overwrite it?"))? {
         return Err(CliError::msg("Aborted."));
     }
 
@@ -408,11 +331,7 @@ pub fn cmd_insert(config: &Config, args: InsertArgs) -> Result<()> {
     plaintext.zeroize();
     res?;
 
-    git_add_and_commit(
-        config,
-        &passfile,
-        &format!("Add given password for {path} to store."),
-    )?;
+    git_add_and_commit(config, &passfile, &format!("Add given password for {path} to store."))?;
     Ok(())
 }
 
@@ -446,11 +365,7 @@ pub fn cmd_edit(config: &Config, pass_name: &str) -> Result<()> {
     let editor = std::env::var("VISUAL")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .or_else(|| {
-            std::env::var("EDITOR")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-        })
+        .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.trim().is_empty()))
         .unwrap_or_else(|| "vi".to_string());
 
     run_editor(&editor, &tmp_file)?;
@@ -494,11 +409,7 @@ pub fn cmd_edit(config: &Config, pass_name: &str) -> Result<()> {
     edited.zeroize();
     res?;
 
-    git_add_and_commit(
-        config,
-        &passfile,
-        &format!("{action} password for {path} using {editor}."),
-    )?;
+    git_add_and_commit(config, &passfile, &format!("{action} password for {path} using {editor}."))?;
     Ok(())
 }
 
@@ -507,16 +418,10 @@ fn run_editor(editor: &str, file: &Path) -> Result<()> {
     if parts.is_empty() {
         return Err(CliError::msg("Error: editor command is empty."));
     }
-    let status = Command::new(parts[0])
-        .args(&parts[1..])
-        .arg(file)
-        .status()
-        .map_err(|e| CliError::msg(format!("Error: failed to run editor '{editor}': {e}")))?;
+    let status =
+        Command::new(parts[0]).args(&parts[1..]).arg(file).status().map_err(|e| CliError::msg(format!("Error: failed to run editor '{editor}': {e}")))?;
     if !status.success() {
-        return Err(CliError::msg(format!(
-            "Error: editor '{editor}' exited with status {}.",
-            status.code().unwrap_or(1)
-        )));
+        return Err(CliError::msg(format!("Error: editor '{editor}' exited with status {}.", status.code().unwrap_or(1))));
     }
     Ok(())
 }
@@ -531,13 +436,7 @@ pub fn cmd_generate(config: &Config, args: GenerateArgs) -> Result<()> {
     let passfile = config.entry_file(path);
     let rel_dir = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
 
-    if !args.in_place
-        && !args.force
-        && passfile.exists()
-        && !yesno(&format!(
-            "An entry already exists for {path}. Overwrite it?"
-        ))?
-    {
+    if !args.in_place && !args.force && passfile.exists() && !yesno(&format!("An entry already exists for {path}. Overwrite it?"))? {
         return Err(CliError::msg("Aborted."));
     }
 
@@ -549,20 +448,12 @@ pub fn cmd_generate(config: &Config, args: GenerateArgs) -> Result<()> {
     } else {
         let length = args.length.unwrap_or(config.generated_length);
         if length == 0 {
-            return Err(CliError::msg(
-                "Error: pass-length must be greater than zero.",
-            ));
+            return Err(CliError::msg("Error: pass-length must be greater than zero."));
         }
-        let spec = if args.no_symbols {
-            &config.character_set_no_symbols
-        } else {
-            &config.character_set
-        };
+        let spec = if args.no_symbols { &config.character_set_no_symbols } else { &config.character_set };
         let alphabet = expand_charset(spec);
         if alphabet.is_empty() {
-            return Err(CliError::msg(
-                "Error: character set expanded to zero characters.",
-            ));
+            return Err(CliError::msg("Error: character set expanded to zero characters."));
         }
         generate_random_string(&alphabet, length)
     };
@@ -592,11 +483,7 @@ pub fn cmd_generate(config: &Config, args: GenerateArgs) -> Result<()> {
     enc_res?;
 
     let verb = if args.in_place { "Replace" } else { "Add" };
-    git_add_and_commit(
-        config,
-        &passfile,
-        &format!("{verb} generated password for {path}."),
-    )?;
+    git_add_and_commit(config, &passfile, &format!("{verb} generated password for {path}."))?;
 
     let out_res = if args.clip {
         copy_to_clipboard(config, &password, path)
@@ -607,9 +494,7 @@ pub fn cmd_generate(config: &Config, args: GenerateArgs) -> Result<()> {
         Ok(())
     } else {
         if use_color(io::stdout().is_terminal()) {
-            println!(
-                "\x1b[1mThe generated password for \x1b[4m{path}\x1b[24m is:\x1b[0m\n\x1b[1m\x1b[93m{password}\x1b[0m"
-            );
+            println!("\x1b[1mThe generated password for \x1b[4m{path}\x1b[24m is:\x1b[0m\n\x1b[1m\x1b[93m{password}\x1b[0m");
         } else {
             println!("The generated password for {path} is:\n{password}");
         }
@@ -708,24 +593,14 @@ pub fn cmd_reencrypt(config: &Config, subpath: Option<&str>) -> Result<usize> {
     check_sneaky_path(sub)?;
     let target = config.entry_path(sub);
     if !sub.is_empty() && !target.is_dir() && target.exists() {
-        return Err(CliError::msg(format!(
-            "Error: {} exists but is not a directory.",
-            target.display()
-        )));
+        return Err(CliError::msg(format!("Error: {} exists but is not a directory.", target.display())));
     }
     if !target.exists() {
-        return Err(CliError::msg(format!(
-            "Error: {} does not exist.",
-            target.display()
-        )));
+        return Err(CliError::msg(format!("Error: {} does not exist.", target.display())));
     }
 
     let count = reencrypt_path(config, &target)?;
-    let msg = if sub.is_empty() {
-        "Reencrypted store.".to_string()
-    } else {
-        format!("Reencrypted {sub}.")
-    };
+    let msg = if sub.is_empty() { "Reencrypted store.".to_string() } else { format!("Reencrypted {sub}.") };
     git_add_and_commit(config, &target, &msg)?;
     Ok(count)
 }
@@ -733,11 +608,7 @@ pub fn cmd_reencrypt(config: &Config, subpath: Option<&str>) -> Result<usize> {
 /// Re-encrypts all non-symlink `.age` files under `target` (file or directory) respecting nearest `.age-recipients`.
 pub fn reencrypt_path(config: &Config, target: &Path) -> Result<usize> {
     let files: Vec<PathBuf> = if target.is_file() {
-        if target.extension().and_then(|e| e.to_str()) == Some("age") && !target.is_symlink() {
-            vec![target.to_path_buf()]
-        } else {
-            Vec::new()
-        }
+        if target.extension().and_then(|e| e.to_str()) == Some("age") && !target.is_symlink() { vec![target.to_path_buf()] } else { Vec::new() }
     } else {
         collect_age_files(target, false)
     };
@@ -746,22 +617,12 @@ pub fn reencrypt_path(config: &Config, target: &Path) -> Result<usize> {
         return Ok(0);
     }
 
-    let identities: Option<Vec<Box<dyn AgeIdentity>>> = if config.age_bin.is_none() {
-        Some(load_identities(config)?)
-    } else {
-        None
-    };
+    let identities: Option<Vec<Box<dyn AgeIdentity>>> = if config.age_bin.is_none() { Some(load_identities(config)?) } else { None };
 
     let reencrypt_one = |file: &PathBuf| -> Result<()> {
-        let rel = file
-            .strip_prefix(&config.store_dir)
-            .unwrap_or(file.as_path());
+        let rel = file.strip_prefix(&config.store_dir).unwrap_or(file.as_path());
         let rel_dir = rel.parent().unwrap_or_else(|| Path::new(""));
-        let display = rel
-            .to_string_lossy()
-            .replace('\\', "/")
-            .trim_end_matches(".age")
-            .to_string();
+        let display = rel.to_string_lossy().replace('\\', "/").trim_end_matches(".age").to_string();
         let mut plain = decrypt_file_with(config, file, identities.as_deref())?;
         let res = encrypt_to_file(config, rel_dir, file, &plain);
         plain.zeroize();
@@ -770,10 +631,7 @@ pub fn reencrypt_path(config: &Config, target: &Path) -> Result<usize> {
         Ok(())
     };
 
-    let sequential = identities
-        .as_deref()
-        .map(has_plugin_identity)
-        .unwrap_or(false);
+    let sequential = identities.as_deref().map(has_plugin_identity).unwrap_or(false);
 
     if sequential {
         for f in &files {
@@ -800,22 +658,14 @@ pub fn cmd_rm(config: &Config, recursive: bool, force: bool, pass_name: &str) ->
     } else if passdir.exists() {
         passdir
     } else {
-        return Err(CliError::msg(format!(
-            "Error: {pass_name} is not in the password store."
-        )));
+        return Err(CliError::msg(format!("Error: {pass_name} is not in the password store.")));
     };
 
     if target.is_dir() && !recursive {
-        return Err(CliError::msg(format!(
-            "Error: {pass_name} is a directory. Use -r/--recursive to delete it."
-        )));
+        return Err(CliError::msg(format!("Error: {pass_name} is a directory. Use -r/--recursive to delete it.")));
     }
 
-    if !force
-        && !yesno(&format!(
-            "Are you sure you would like to delete {pass_name}?"
-        ))?
-    {
+    if !force && !yesno(&format!("Are you sure you would like to delete {pass_name}?"))? {
         return Err(CliError::msg("Aborted."));
     }
 
@@ -831,22 +681,14 @@ pub fn cmd_rm(config: &Config, recursive: bool, force: bool, pass_name: &str) ->
     Ok(())
 }
 
-pub fn cmd_mv_cp(
-    config: &Config,
-    is_move: bool,
-    force: bool,
-    old_name: &str,
-    new_name: &str,
-) -> Result<()> {
+pub fn cmd_mv_cp(config: &Config, is_move: bool, force: bool, old_name: &str, new_name: &str) -> Result<()> {
     check_sneaky_path(old_name)?;
     check_sneaky_path(new_name)?;
 
     let old_trimmed = old_name.trim_matches('/');
     let new_trimmed = new_name.trim_start_matches('/');
     if old_trimmed.is_empty() || new_trimmed.trim_matches('/').is_empty() {
-        return Err(CliError::msg(
-            "Error: source and destination paths must not be empty.",
-        ));
+        return Err(CliError::msg("Error: source and destination paths must not be empty."));
     }
 
     let old_file = config.entry_file(old_trimmed);
@@ -856,18 +698,12 @@ pub fn cmd_mv_cp(
     } else if old_dir_cand.exists() {
         old_dir_cand
     } else {
-        return Err(CliError::msg(format!(
-            "Error: {old_name} is not in the password store."
-        )));
+        return Err(CliError::msg(format!("Error: {old_name} is not in the password store.")));
     };
 
     let dst_base = config.entry_path(new_trimmed.trim_end_matches('/'));
     let dst = if src.is_dir() {
-        if dst_base.is_dir() {
-            dst_base.join(src.file_name().unwrap_or_default())
-        } else {
-            dst_base
-        }
+        if dst_base.is_dir() { dst_base.join(src.file_name().unwrap_or_default()) } else { dst_base }
     } else if dst_base.is_dir() || new_name.ends_with('/') {
         fs::create_dir_all(&dst_base)?;
         dst_base.join(src.file_name().unwrap_or_default())
@@ -883,12 +719,7 @@ pub fn cmd_mv_cp(
         fs::create_dir_all(parent)?;
     }
 
-    let src_rel_dir = src
-        .strip_prefix(&config.store_dir)
-        .ok()
-        .and_then(|p| p.parent())
-        .unwrap_or_else(|| Path::new(""))
-        .to_path_buf();
+    let src_rel_dir = src.strip_prefix(&config.store_dir).ok().and_then(|p| p.parent()).unwrap_or_else(|| Path::new("")).to_path_buf();
 
     if is_move {
         if fs::rename(&src, &dst).is_err() {
@@ -903,12 +734,7 @@ pub fn cmd_mv_cp(
         copy_recursive(&src, &dst)?;
     }
 
-    let dst_rel_dir = dst
-        .strip_prefix(&config.store_dir)
-        .ok()
-        .and_then(|p| p.parent())
-        .unwrap_or_else(|| Path::new(""))
-        .to_path_buf();
+    let dst_rel_dir = dst.strip_prefix(&config.store_dir).ok().and_then(|p| p.parent()).unwrap_or_else(|| Path::new("")).to_path_buf();
 
     // Selectively re-encrypt when recipient resolution differs between source and destination.
     let src_recips = resolve_recipient_source(config, &src_rel_dir);
@@ -952,20 +778,14 @@ pub fn cmd_otp(config: &Config, clip: bool, qrcode: bool, pass_name: &str) -> Re
     check_sneaky_path(trimmed)?;
     let passfile = config.entry_file(trimmed);
     if !passfile.is_file() {
-        return Err(CliError::msg(format!(
-            "Error: {pass_name} is not in the password store."
-        )));
+        return Err(CliError::msg(format!("Error: {pass_name} is not in the password store.")));
     }
     let mut plaintext = decrypt_file_with(config, &passfile, None)?;
     let text = String::from_utf8_lossy(&plaintext);
     let otp = Otp::parse_entry(&text);
     plaintext.zeroize();
 
-    let otp = otp.ok_or_else(|| {
-        CliError::msg(format!(
-            "Error: no otpauth:// URI or otp_secret field found in {pass_name}."
-        ))
-    })?;
+    let otp = otp.ok_or_else(|| CliError::msg(format!("Error: no otpauth:// URI or otp_secret field found in {pass_name}.")))?;
 
     let code = otp.code_now();
     if clip {
@@ -987,12 +807,8 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
         RecipientsCommand::Ls { path } => {
             let sub = path.as_deref().unwrap_or("").trim_matches('/');
             check_sneaky_path(sub)?;
-            let rf = find_recipients_file(&config.store_dir, Path::new(sub)).ok_or_else(|| {
-                CliError::msg(format!(
-                    "Error: no .age-recipients file found under {}.",
-                    config.entry_path(sub).display()
-                ))
-            })?;
+            let rf = find_recipients_file(&config.store_dir, Path::new(sub))
+                .ok_or_else(|| CliError::msg(format!("Error: no .age-recipients file found under {}.", config.entry_path(sub).display())))?;
             let contents = fs::read_to_string(&rf)?;
             println!("Recipients file: {}", rf.display());
             let mut last_comment: Option<String> = None;
@@ -1032,34 +848,17 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
         RecipientsCommand::Check { path } => {
             let sub = path.as_deref().unwrap_or("").trim_matches('/');
             check_sneaky_path(sub)?;
-            let rf = find_recipients_file(&config.store_dir, Path::new(sub)).ok_or_else(|| {
-                CliError::msg(format!(
-                    "Error: no .age-recipients file found under {}.",
-                    config.entry_path(sub).display()
-                ))
-            })?;
+            let rf = find_recipients_file(&config.store_dir, Path::new(sub))
+                .ok_or_else(|| CliError::msg(format!("Error: no .age-recipients file found under {}.", config.entry_path(sub).display())))?;
             let contents = fs::read_to_string(&rf)?;
             let recips = parse_recipients_file(&contents)?;
             let refs: Vec<&dyn AgeRecipient> = recips.iter().map(|r| r.as_ref()).collect();
             check_recipients_compatibility(&refs)?;
-            let mode = if recips.iter().any(|r| r.labels().contains("postquantum")) {
-                "post-quantum"
-            } else {
-                "classic"
-            };
-            println!(
-                "OK: {} valid {mode} recipient(s) in {}",
-                recips.len(),
-                rf.display()
-            );
+            let mode = if recips.iter().any(|r| r.labels().contains("postquantum")) { "post-quantum" } else { "classic" };
+            println!("OK: {} valid {mode} recipient(s) in {}", recips.len(), rf.display());
             Ok(())
         }
-        RecipientsCommand::Add {
-            comment,
-            reencrypt,
-            path,
-            recipient,
-        } => {
+        RecipientsCommand::Add { comment, reencrypt, path, recipient } => {
             let sub = path.as_deref().unwrap_or("").trim_matches('/');
             check_sneaky_path(sub)?;
             let recipient = recipient.trim();
@@ -1069,11 +868,7 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
             fs::create_dir_all(&target_dir)?;
             let rf = target_dir.join(".age-recipients");
 
-            let existing_contents = if rf.is_file() {
-                fs::read_to_string(&rf)?
-            } else {
-                String::new()
-            };
+            let existing_contents = if rf.is_file() { fs::read_to_string(&rf)? } else { String::new() };
 
             if existing_contents.lines().any(|l| l.trim() == recipient) {
                 eprintln!("Recipient already present in {}", rf.display());
@@ -1106,19 +901,11 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
             }
             Ok(())
         }
-        RecipientsCommand::Rm {
-            reencrypt,
-            path,
-            recipient,
-        } => {
+        RecipientsCommand::Rm { reencrypt, path, recipient } => {
             let sub = path.as_deref().unwrap_or("").trim_matches('/');
             check_sneaky_path(sub)?;
-            let rf = find_recipients_file(&config.store_dir, Path::new(sub)).ok_or_else(|| {
-                CliError::msg(format!(
-                    "Error: no .age-recipients file found under {}.",
-                    config.entry_path(sub).display()
-                ))
-            })?;
+            let rf = find_recipients_file(&config.store_dir, Path::new(sub))
+                .ok_or_else(|| CliError::msg(format!("Error: no .age-recipients file found under {}.", config.entry_path(sub).display())))?;
             let contents = fs::read_to_string(&rf)?;
             let lines: Vec<&str> = contents.lines().collect();
             let needle = recipient.trim();
@@ -1134,16 +921,10 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
                 }
             }
             if match_indices.is_empty() {
-                return Err(CliError::msg(format!(
-                    "Error: no recipient matching '{needle}' found in {}.",
-                    rf.display()
-                )));
+                return Err(CliError::msg(format!("Error: no recipient matching '{needle}' found in {}.", rf.display())));
             }
             if match_indices.len() > 1 {
-                return Err(CliError::msg(format!(
-                    "Error: '{needle}' matches {} recipients; provide a more specific string.",
-                    match_indices.len()
-                )));
+                return Err(CliError::msg(format!("Error: '{needle}' matches {} recipients; provide a more specific string.", match_indices.len())));
             }
 
             let rm_idx = match_indices[0];
@@ -1162,9 +943,7 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
 
             // Ensure at least one recipient remains
             if parse_recipients_file(&out).is_err() {
-                return Err(CliError::msg(
-                    "Error: refusing to remove the last remaining recipient.",
-                ));
+                return Err(CliError::msg("Error: refusing to remove the last remaining recipient."));
             }
 
             atomic_write(&rf, out.as_bytes())?;
@@ -1175,12 +954,7 @@ pub fn cmd_recipients(config: &Config, action: Option<RecipientsCommand>) -> Res
             }
             Ok(())
         }
-        RecipientsCommand::Revoke {
-            dry_run,
-            no_reencrypt,
-            json,
-            recipient,
-        } => cmd_recipients_revoke(config, &recipient, dry_run, no_reencrypt, json),
+        RecipientsCommand::Revoke { dry_run, no_reencrypt, json, recipient } => cmd_recipients_revoke(config, &recipient, dry_run, no_reencrypt, json),
     }
 }
 
@@ -1212,29 +986,18 @@ fn collect_recipients_files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn cmd_recipients_revoke(
-    config: &Config,
-    needle: &str,
-    dry_run: bool,
-    no_reencrypt: bool,
-    json: bool,
-) -> Result<()> {
+fn cmd_recipients_revoke(config: &Config, needle: &str, dry_run: bool, no_reencrypt: bool, json: bool) -> Result<()> {
     if !config.store_dir.is_dir() {
         return Err(CliError::msg("Error: password store is empty."));
     }
     let needle = needle.trim();
     if needle.is_empty() {
-        return Err(CliError::msg(
-            "Error: recipient to revoke must not be empty.",
-        ));
+        return Err(CliError::msg("Error: recipient to revoke must not be empty."));
     }
 
     let all_rf = collect_recipients_files(&config.store_dir);
     if all_rf.is_empty() {
-        return Err(CliError::msg(format!(
-            "Error: no .age-recipients files found in {}.",
-            config.store_dir.display()
-        )));
+        return Err(CliError::msg(format!("Error: no .age-recipients files found in {}.", config.store_dir.display())));
     }
 
     // 1. Resolve an unambiguous canonical recipient across all `.age-recipients` files.
@@ -1255,9 +1018,7 @@ fn cmd_recipients_revoke(
     }
 
     if matched_recipients.is_empty() {
-        return Err(CliError::msg(format!(
-            "Error: no recipient matching '{needle}' found in any .age-recipients file."
-        )));
+        return Err(CliError::msg(format!("Error: no recipient matching '{needle}' found in any .age-recipients file.")));
     }
     if matched_recipients.len() > 1 {
         let choices: Vec<String> = matched_recipients.into_iter().collect();
@@ -1312,26 +1073,18 @@ fn cmd_recipients_revoke(
             .and_then(|p| p.strip_prefix(&config.store_dir).ok())
             .map(|p| {
                 let s = p.to_string_lossy().replace('\\', "/");
-                if s.is_empty() {
-                    ".".to_string()
-                } else {
-                    s
-                }
+                if s.is_empty() { ".".to_string() } else { s }
             })
             .unwrap_or_else(|| ".".to_string());
 
         if parse_recipients_file(&updated).is_err() {
-            return Err(CliError::msg(format!(
-                "Error: refusing to revoke the last remaining recipient in folder '{folder}' ({}).",
-                rf.display()
-            )));
+            return Err(CliError::msg(format!("Error: refusing to revoke the last remaining recipient in folder '{folder}' ({}).", rf.display())));
         }
 
         planned_writes.push((rf.clone(), folder, updated));
     }
 
-    let affected_rf_set: HashSet<PathBuf> =
-        planned_writes.iter().map(|(rf, _, _)| rf.clone()).collect();
+    let affected_rf_set: HashSet<PathBuf> = planned_writes.iter().map(|(rf, _, _)| rf.clone()).collect();
     let affected_folders: Vec<String> = planned_writes.iter().map(|(_, f, _)| f.clone()).collect();
 
     // 3. Identify every `.age` entry whose governing `.age-recipients` file is in `affected_rf_set`.
@@ -1340,17 +1093,11 @@ fn cmd_recipients_revoke(
     let mut entries_to_rotate: Vec<String> = Vec::new();
 
     for file in all_entries {
-        let rel = file
-            .strip_prefix(&config.store_dir)
-            .unwrap_or(file.as_path());
+        let rel = file.strip_prefix(&config.store_dir).unwrap_or(file.as_path());
         let rel_dir = rel.parent().unwrap_or_else(|| Path::new(""));
         if let Some(governing_rf) = find_recipients_file(&config.store_dir, rel_dir) {
             if affected_rf_set.contains(&governing_rf) {
-                let display = rel
-                    .to_string_lossy()
-                    .replace('\\', "/")
-                    .trim_end_matches(".age")
-                    .to_string();
+                let display = rel.to_string_lossy().replace('\\', "/").trim_end_matches(".age").to_string();
                 affected_files.push(file);
                 entries_to_rotate.push(display);
             }
@@ -1373,10 +1120,7 @@ fn cmd_recipients_revoke(
         let commit_msg = if no_reencrypt {
             format!("Revoke recipient {short_key}… from .age-recipients.")
         } else {
-            format!(
-                "Revoke recipient {short_key}… and reencrypt {} affected entries.",
-                reencrypted_count
-            )
+            format!("Revoke recipient {short_key}… and reencrypt {} affected entries.", reencrypted_count)
         };
         git_add_all_and_commit(config, &commit_msg)?;
     }
@@ -1393,27 +1137,15 @@ fn cmd_recipients_revoke(
     };
 
     if json {
-        let s = serde_json::to_string_pretty(&report)
-            .map_err(|e| CliError::msg(format!("Error: failed to serialize revoke report: {e}")))?;
+        let s = serde_json::to_string_pretty(&report).map_err(|e| CliError::msg(format!("Error: failed to serialize revoke report: {e}")))?;
         println!("{s}");
     } else {
-        let header = if report.dry_run {
-            "Dry run — no files modified"
-        } else {
-            "Recipient revoked"
-        };
-        println!(
-            "{header}: [{}] {}",
-            report.revoked_kind, report.revoked_recipient
-        );
+        let header = if report.dry_run { "Dry run — no files modified" } else { "Recipient revoked" };
+        println!("{header}: [{}] {}", report.revoked_kind, report.revoked_recipient);
         if !report.revoked_labels.is_empty() {
             println!("Labels: {}", report.revoked_labels.join(", "));
         }
-        println!(
-            "Affected folders ({}): {}",
-            report.affected_folders.len(),
-            report.affected_folders.join(", ")
-        );
+        println!("Affected folders ({}): {}", report.affected_folders.len(), report.affected_folders.join(", "));
         if !report.dry_run {
             println!("Re-encrypted entries: {}", report.reencrypted_count);
         }
@@ -1421,10 +1153,7 @@ fn cmd_recipients_revoke(
         if report.entries_to_rotate.is_empty() {
             println!("Entries requiring rotation: 0");
         } else {
-            println!(
-                "Entries requiring credential rotation ({}):",
-                report.entries_to_rotate.len()
-            );
+            println!("Entries requiring credential rotation ({}):", report.entries_to_rotate.len());
             for entry in &report.entries_to_rotate {
                 println!("  - {entry}");
             }
@@ -1442,22 +1171,12 @@ fn reencrypt_files(config: &Config, files: &[PathBuf], verbose: bool) -> Result<
     if files.is_empty() {
         return Ok(0);
     }
-    let identities: Option<Vec<Box<dyn AgeIdentity>>> = if config.age_bin.is_none() {
-        Some(load_identities(config)?)
-    } else {
-        None
-    };
+    let identities: Option<Vec<Box<dyn AgeIdentity>>> = if config.age_bin.is_none() { Some(load_identities(config)?) } else { None };
 
     let reencrypt_one = |file: &PathBuf| -> Result<()> {
-        let rel = file
-            .strip_prefix(&config.store_dir)
-            .unwrap_or(file.as_path());
+        let rel = file.strip_prefix(&config.store_dir).unwrap_or(file.as_path());
         let rel_dir = rel.parent().unwrap_or_else(|| Path::new(""));
-        let display = rel
-            .to_string_lossy()
-            .replace('\\', "/")
-            .trim_end_matches(".age")
-            .to_string();
+        let display = rel.to_string_lossy().replace('\\', "/").trim_end_matches(".age").to_string();
         let mut plain = decrypt_file_with(config, file, identities.as_deref())?;
         let res = encrypt_to_file(config, rel_dir, file, &plain);
         plain.zeroize();
@@ -1468,10 +1187,7 @@ fn reencrypt_files(config: &Config, files: &[PathBuf], verbose: bool) -> Result<
         Ok(())
     };
 
-    let sequential = identities
-        .as_deref()
-        .map(has_plugin_identity)
-        .unwrap_or(false);
+    let sequential = identities.as_deref().map(has_plugin_identity).unwrap_or(false);
 
     if sequential {
         for f in files {
@@ -1496,11 +1212,7 @@ pub fn classify_recipient(r: &str) -> &'static str {
     } else if r.starts_with("ssh-ed25519 ") || r.starts_with("ssh-rsa ") {
         "ssh"
     } else if r.starts_with("age1") {
-        if passage_age::plugin::recipient_plugin_name(r).is_some() {
-            "plugin"
-        } else {
-            "classic"
-        }
+        if passage_age::plugin::recipient_plugin_name(r).is_some() { "plugin" } else { "classic" }
     } else {
         "unknown"
     }
@@ -1523,11 +1235,7 @@ pub fn cmd_init(config: &Config, classic: bool, no_git: bool, recovery: bool) ->
         let derived = crate::crypto::recipients_from_identities_file(&config.identities_file)?;
         let matching = derived.iter().find(|r| {
             let is_pq = r.labels().contains("postquantum");
-            if classic {
-                !is_pq
-            } else {
-                is_pq
-            }
+            if classic { !is_pq } else { is_pq }
         });
         let recipient = matching.ok_or_else(|| {
             CliError::msg(format!(
@@ -1537,11 +1245,7 @@ pub fn cmd_init(config: &Config, classic: bool, no_git: bool, recovery: bool) ->
                 if classic { "without --classic" } else { "--classic" }
             ))
         })?;
-        let label = if classic {
-            "classic X25519 (reusing existing identity)"
-        } else {
-            "post-quantum mlkem768x25519 (reusing existing identity)"
-        };
+        let label = if classic { "classic X25519 (reusing existing identity)" } else { "post-quantum mlkem768x25519 (reusing existing identity)" };
         (recipient.encoded(), label)
     } else {
         let (secret_line, public_line, mode_label) = if classic {
@@ -1549,29 +1253,20 @@ pub fn cmd_init(config: &Config, classic: bool, no_git: bool, recovery: bool) ->
             (id.encoded(), id.recipient().encoded(), "classic X25519")
         } else {
             let id = HybridIdentity::generate();
-            (
-                id.encoded(),
-                id.recipient().encoded(),
-                "post-quantum mlkem768x25519",
-            )
+            (id.encoded(), id.recipient().encoded(), "post-quantum mlkem768x25519")
         };
 
         if let Some(parent) = config.identities_file.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut id_content =
-            format!("# created: {today}\n# public key: {public_line}\n{secret_line}\n");
+        let mut id_content = format!("# created: {today}\n# public key: {public_line}\n{secret_line}\n");
         atomic_write(&config.identities_file, id_content.as_bytes())?;
         id_content.zeroize();
         (public_line, mode_label)
     };
 
     fs::create_dir_all(&config.store_dir)?;
-    let mut rf_content = if rf.is_file() {
-        fs::read_to_string(&rf)?
-    } else {
-        String::new()
-    };
+    let mut rf_content = if rf.is_file() { fs::read_to_string(&rf)? } else { String::new() };
     if !rf_content.is_empty() && !rf_content.ends_with('\n') {
         rf_content.push('\n');
     }
@@ -1628,13 +1323,7 @@ fn collect_age_files(root: &Path, follow_links: bool) -> Vec<PathBuf> {
         if !follow_links && entry.path_is_symlink() {
             continue;
         }
-        if entry.file_type().is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("age"))
-                .unwrap_or(false)
-        {
+        if entry.file_type().is_file() && path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("age")).unwrap_or(false) {
             out.push(path.to_path_buf());
         }
     }

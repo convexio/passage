@@ -3,10 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use passage_age::{
-    decrypt, parse_identities_file, AgeIdentity, AgeRecipient, HybridIdentity, SoftwareTagKey,
-    TagIdentity, X25519Identity,
-};
+use passage_age::{AgeIdentity, AgeRecipient, HybridIdentity, SoftwareTagKey, TagIdentity, X25519Identity, decrypt, parse_identities_file};
 use tempfile::TempDir;
 
 fn passage_bin() -> PathBuf {
@@ -27,12 +24,7 @@ impl TestEnv {
         fs::create_dir_all(&home).unwrap();
         let store_dir = home.join(".passage/store");
         let identities_file = home.join(".passage/identities");
-        Self {
-            _tmp: tmp,
-            home,
-            store_dir,
-            identities_file,
-        }
+        Self { _tmp: tmp, home, store_dir, identities_file }
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
@@ -69,19 +61,8 @@ impl TestEnv {
     }
 
     fn run_with_stdin(&self, args: &[&str], stdin_data: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(stdin_data.as_bytes())
-            .unwrap();
+        let mut child = self.cmd(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.as_mut().unwrap().write_all(stdin_data.as_bytes()).unwrap();
         child.wait_with_output().unwrap()
     }
 }
@@ -126,11 +107,7 @@ fn full_store_lifecycle_pq_and_hardware_tag_recipient() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(&env.identities_file)
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
+        let mode = fs::metadata(&env.identities_file).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
     }
 
@@ -226,14 +203,7 @@ fn full_store_lifecycle_pq_and_hardware_tag_recipient() {
     let phone_identity = TagIdentity::new(SoftwareTagKey::generate(true));
     let phone_recip = phone_identity.post_quantum_recipient().unwrap().encoded();
     assert!(phone_recip.starts_with("age1tagpq1"));
-    env.run_ok(&[
-        "recipients",
-        "add",
-        "--comment",
-        "Test iPhone (Passage)",
-        "--reencrypt",
-        &phone_recip,
-    ]);
+    env.run_ok(&["recipients", "add", "--comment", "Test iPhone (Passage)", "--reencrypt", &phone_recip]);
 
     let ls_recips = env.run_ok(&["recipients", "ls"]);
     assert!(ls_recips.contains("[tag-pq]"));
@@ -248,11 +218,7 @@ fn full_store_lifecycle_pq_and_hardware_tag_recipient() {
     let sub_id = HybridIdentity::generate();
     let sub_dir = env.store_dir.join("shared");
     fs::create_dir_all(&sub_dir).unwrap();
-    fs::write(
-        sub_dir.join(".age-recipients"),
-        format!("{}\n", sub_id.recipient().encoded()),
-    )
-    .unwrap();
+    fs::write(sub_dir.join(".age-recipients"), format!("{}\n", sub_id.recipient().encoded())).unwrap();
 
     env.run_ok(&["cp", "email/work", "shared/work-copy"]);
     let sub_ct = fs::read(sub_dir.join("work-copy.age")).unwrap();
@@ -296,37 +262,19 @@ fn classic_store_and_edit_command() {
 
     // Create a tiny shell script acting as $EDITOR
     let editor_script = env.home.join("fake-editor.sh");
-    fs::write(
-        &editor_script,
-        "#!/bin/sh\nprintf 'edited-secret\\nline2\\n' > \"$1\"\n",
-    )
-    .unwrap();
+    fs::write(&editor_script, "#!/bin/sh\nprintf 'edited-secret\\nline2\\n' > \"$1\"\n").unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&editor_script, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    let out = env
-        .cmd(&["edit", "notes/secret"])
-        .env("EDITOR", &editor_script)
-        .env_remove("VISUAL")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "edit failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let out = env.cmd(&["edit", "notes/secret"]).env("EDITOR", &editor_script).env_remove("VISUAL").output().unwrap();
+    assert!(out.status.success(), "edit failed: {}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(env.run_ok(&["show", "notes/secret"]), "edited-secret\nline2\n");
 
     // Re-running same editor makes no change -> prints "Password unchanged."
-    let out2 = env
-        .cmd(&["edit", "notes/secret"])
-        .env("EDITOR", &editor_script)
-        .env_remove("VISUAL")
-        .output()
-        .unwrap();
+    let out2 = env.cmd(&["edit", "notes/secret"]).env("EDITOR", &editor_script).env_remove("VISUAL").output().unwrap();
     assert!(out2.status.success());
     assert!(String::from_utf8_lossy(&out2.stderr).contains("Password unchanged."));
     let _ = Path::new(&editor_script);

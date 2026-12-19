@@ -1,6 +1,6 @@
 use chacha20poly1305::{
-    aead::{Aead, KeyInit},
     ChaCha20Poly1305, Nonce,
+    aead::{Aead, KeyInit},
 };
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
@@ -18,8 +18,7 @@ type HmacSha256 = Hmac<Sha256>;
 pub fn hkdf_sha256_32(ikm: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32] {
     let hk = Hkdf::<Sha256>::new(if salt.is_empty() { None } else { Some(salt) }, ikm);
     let mut okm = [0u8; 32];
-    hk.expand(info, &mut okm)
-        .expect("32 bytes is always a valid HKDF-SHA256 output length");
+    hk.expand(info, &mut okm).expect("32 bytes is always a valid HKDF-SHA256 output length");
     okm
 }
 
@@ -28,28 +27,18 @@ pub fn hkdf_sha256_32(ikm: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32] {
 pub fn aead_encrypt_zero_nonce(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>> {
     let cipher = ChaCha20Poly1305::new(key.into());
     let nonce = Nonce::default();
-    cipher
-        .encrypt(&nonce, plaintext)
-        .map_err(|_| AgeError::Header("AEAD encryption failed".into()))
+    cipher.encrypt(&nonce, plaintext).map_err(|_| AgeError::Header("AEAD encryption failed".into()))
 }
 
 /// Opens a wrapped file key. Wrong length is a malformed header; authentication failure
 /// means the stanza is not addressed to this identity.
-pub fn aead_decrypt_zero_nonce(
-    key: &[u8; 32],
-    expected_plaintext_len: usize,
-    ciphertext: &[u8],
-) -> Result<Vec<u8>> {
+pub fn aead_decrypt_zero_nonce(key: &[u8; 32], expected_plaintext_len: usize, ciphertext: &[u8]) -> Result<Vec<u8>> {
     if ciphertext.len() != expected_plaintext_len + TAG_SIZE {
-        return Err(AgeError::Header(
-            "encrypted file key has unexpected length".into(),
-        ));
+        return Err(AgeError::Header("encrypted file key has unexpected length".into()));
     }
     let cipher = ChaCha20Poly1305::new(key.into());
     let nonce = Nonce::default();
-    cipher
-        .decrypt(&nonce, ciphertext)
-        .map_err(|_| AgeError::IncorrectIdentity)
+    cipher.decrypt(&nonce, ciphertext).map_err(|_| AgeError::IncorrectIdentity)
 }
 
 pub fn header_mac(file_key: &[u8], header: &Header) -> [u8; 32] {
