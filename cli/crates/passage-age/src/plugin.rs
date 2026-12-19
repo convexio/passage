@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::base64_strict;
 use crate::bech32_age;
 use crate::error::{AgeError, Result};
-use crate::header::{split_args, Stanza, BYTES_PER_LINE};
+use crate::header::{BYTES_PER_LINE, Stanza, split_args};
 use crate::primitives::FILE_KEY_SIZE;
 use crate::{AgeIdentity, AgeRecipient};
 
@@ -91,14 +91,7 @@ impl PluginUi for TerminalPluginUi {
             .read(true)
             .open("/dev/tty")
             .ok()
-            .and_then(|tty| {
-                Command::new("stty")
-                    .arg("-echo")
-                    .stdin(Stdio::from(tty))
-                    .status()
-                    .ok()
-                    .filter(|s| s.success())
-            })
+            .and_then(|tty| Command::new("stty").arg("-echo").stdin(Stdio::from(tty)).status().ok().filter(|s| s.success()))
             .is_some();
 
         let mut reader = Self::open_tty_read()?;
@@ -108,10 +101,7 @@ impl PluginUi for TerminalPluginUi {
         #[cfg(unix)]
         if tty_disabled_echo {
             if let Ok(tty) = std::fs::OpenOptions::new().read(true).open("/dev/tty") {
-                let _ = Command::new("stty")
-                    .arg("echo")
-                    .stdin(Stdio::from(tty))
-                    .status();
+                let _ = Command::new("stty").arg("echo").stdin(Stdio::from(tty)).status();
             }
             let _ = Self::write_tty("\n");
         }
@@ -129,9 +119,7 @@ impl PluginUi for TerminalPluginUi {
         let mut line = String::new();
         let n = reader.read_line(&mut line)?;
         if n == 0 {
-            return Err(AgeError::IdentityUnavailable(
-                "EOF reading public value".into(),
-            ));
+            return Err(AgeError::IdentityUnavailable("EOF reading public value".into()));
         }
         Ok(line.trim_end_matches(&['\r', '\n'][..]).to_string())
     }
@@ -145,14 +133,8 @@ fn default_binary_resolver() -> BinaryResolver {
 }
 
 fn validate_plugin_name(name: &str) -> Result<()> {
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
-    {
-        return Err(AgeError::InvalidEncoding(format!(
-            "invalid age plugin name: {name}"
-        )));
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+')) {
+        return Err(AgeError::InvalidEncoding(format!("invalid age plugin name: {name}")));
     }
     Ok(())
 }
@@ -192,10 +174,7 @@ pub struct PluginRecipient {
 
 impl std::fmt::Debug for PluginRecipient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginRecipient")
-            .field("plugin_name", &self.plugin_name)
-            .field("encoded", &self.encoded)
-            .finish()
+        f.debug_struct("PluginRecipient").field("plugin_name", &self.plugin_name).field("encoded", &self.encoded).finish()
     }
 }
 
@@ -204,29 +183,16 @@ impl PluginRecipient {
         Self::parse_with(s, Arc::new(TerminalPluginUi), default_binary_resolver())
     }
 
-    pub fn parse_with(
-        s: &str,
-        ui: Arc<dyn PluginUi>,
-        resolver: BinaryResolver,
-    ) -> Result<Self> {
+    pub fn parse_with(s: &str, ui: Arc<dyn PluginUi>, resolver: BinaryResolver) -> Result<Self> {
         let (hrp, _data) = bech32_age::decode(s)?;
         let Some(name) = hrp.strip_prefix("age1") else {
-            return Err(AgeError::InvalidEncoding(format!(
-                "not a plugin recipient: {s}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("not a plugin recipient: {s}")));
         };
         validate_plugin_name(name)?;
         if name != name.to_ascii_lowercase() {
-            return Err(AgeError::InvalidEncoding(
-                "plugin recipient HRP must be lowercase".into(),
-            ));
+            return Err(AgeError::InvalidEncoding("plugin recipient HRP must be lowercase".into()));
         }
-        Ok(Self {
-            plugin_name: name.to_string(),
-            encoded: s.to_string(),
-            ui,
-            resolver,
-        })
+        Ok(Self { plugin_name: name.to_string(), encoded: s.to_string(), ui, resolver })
     }
 
     pub fn plugin_name(&self) -> &str {
@@ -253,13 +219,7 @@ impl PluginRecipient {
 
     /// Runs `recipient-v1` and returns `(stanzas, labels)`.
     pub fn wrap_with_labels(&self, file_key: &[u8]) -> Result<(Vec<Stanza>, BTreeSet<String>)> {
-        wrap_plugin_recipients(
-            &self.plugin_name,
-            std::slice::from_ref(&self.encoded),
-            file_key,
-            self.ui.as_ref(),
-            self.resolver.as_ref(),
-        )
+        wrap_plugin_recipients(&self.plugin_name, std::slice::from_ref(&self.encoded), file_key, self.ui.as_ref(), self.resolver.as_ref())
     }
 }
 
@@ -289,10 +249,7 @@ pub struct PluginIdentity {
 
 impl std::fmt::Debug for PluginIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginIdentity")
-            .field("plugin_name", &self.plugin_name)
-            .field("encoded", &self.encoded)
-            .finish()
+        f.debug_struct("PluginIdentity").field("plugin_name", &self.plugin_name).field("encoded", &self.encoded).finish()
     }
 }
 
@@ -301,30 +258,17 @@ impl PluginIdentity {
         Self::parse_with(s, Arc::new(TerminalPluginUi), default_binary_resolver())
     }
 
-    pub fn parse_with(
-        s: &str,
-        ui: Arc<dyn PluginUi>,
-        resolver: BinaryResolver,
-    ) -> Result<Self> {
+    pub fn parse_with(s: &str, ui: Arc<dyn PluginUi>, resolver: BinaryResolver) -> Result<Self> {
         let (hrp, _data) = bech32_age::decode(s)?;
         let Some(tail) = hrp.strip_prefix("AGE-PLUGIN-") else {
-            return Err(AgeError::InvalidEncoding(format!(
-                "not a plugin identity: {s}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("not a plugin identity: {s}")));
         };
         let Some(raw_name) = tail.strip_suffix('-') else {
-            return Err(AgeError::InvalidEncoding(format!(
-                "malformed plugin identity HRP: {hrp}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("malformed plugin identity HRP: {hrp}")));
         };
         let plugin_name = raw_name.to_ascii_lowercase();
         validate_plugin_name(&plugin_name)?;
-        Ok(Self {
-            plugin_name,
-            encoded: s.to_string(),
-            ui,
-            resolver,
-        })
+        Ok(Self { plugin_name, encoded: s.to_string(), ui, resolver })
     }
 
     pub fn plugin_name(&self) -> &str {
@@ -356,13 +300,7 @@ impl PluginIdentity {
 
 impl AgeIdentity for PluginIdentity {
     fn unwrap(&self, stanzas: &[Stanza]) -> Result<Vec<u8>> {
-        unwrap_plugin_identities(
-            &self.plugin_name,
-            std::slice::from_ref(&self.encoded),
-            stanzas,
-            self.ui.as_ref(),
-            self.resolver.as_ref(),
-        )
+        unwrap_plugin_identities(&self.plugin_name, std::slice::from_ref(&self.encoded), stanzas, self.ui.as_ref(), self.resolver.as_ref())
     }
 
     fn as_plugin_identity(&self) -> Option<&PluginIdentity> {
@@ -385,21 +323,10 @@ pub(crate) fn wrap_plugin_recipients(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|e| {
-            AgeError::Plugin(format!(
-                "failed to launch {} (is it installed on PATH?): {e}",
-                bin.display()
-            ))
-        })?;
+        .map_err(|e| AgeError::Plugin(format!("failed to launch {} (is it installed on PATH?): {e}", bin.display())))?;
 
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| AgeError::Plugin("plugin stdin unavailable".into()))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| AgeError::Plugin("plugin stdout unavailable".into()))?;
+    let mut stdin = child.stdin.take().ok_or_else(|| AgeError::Plugin("plugin stdin unavailable".into()))?;
+    let stdout = child.stdout.take().ok_or_else(|| AgeError::Plugin("plugin stdout unavailable".into()))?;
     let mut reader = BufReader::new(stdout);
 
     // Phase 1: send recipients, wrap-file-key, extension-labels, done.
@@ -407,10 +334,7 @@ pub(crate) fn wrap_plugin_recipients(
         write_stanza(&mut stdin, &Stanza::new("add-recipient", vec![r.clone()], vec![]))?;
     }
     write_stanza(&mut stdin, &Stanza::new("extension-labels", vec![], vec![]))?;
-    write_stanza(
-        &mut stdin,
-        &Stanza::new("wrap-file-key", vec![], file_key.to_vec()),
-    )?;
+    write_stanza(&mut stdin, &Stanza::new("wrap-file-key", vec![], file_key.to_vec()))?;
     write_stanza(&mut stdin, &Stanza::new("done", vec![], vec![]))?;
     stdin.flush()?;
 
@@ -427,9 +351,7 @@ pub(crate) fn wrap_plugin_recipients(
                 if cmd.args.len() < 2 || cmd.args[0] != "0" {
                     write_stanza(&mut stdin, &Stanza::new("fail", vec![], vec![]))?;
                     stdin.flush()?;
-                    return Err(AgeError::Plugin(
-                        "invalid recipient-stanza from plugin".into(),
-                    ));
+                    return Err(AgeError::Plugin("invalid recipient-stanza from plugin".into()));
                 }
                 let st_type = cmd.args[1].clone();
                 let st_args = cmd.args[2..].to_vec();
@@ -460,14 +382,10 @@ pub(crate) fn wrap_plugin_recipients(
         return Err(AgeError::Plugin(errors.join("; ")));
     }
     if !status.success() {
-        return Err(AgeError::Plugin(format!(
-            "plugin age-plugin-{plugin_name} exited with {status}"
-        )));
+        return Err(AgeError::Plugin(format!("plugin age-plugin-{plugin_name} exited with {status}")));
     }
     if stanzas.is_empty() {
-        return Err(AgeError::Plugin(format!(
-            "plugin age-plugin-{plugin_name} returned no stanzas"
-        )));
+        return Err(AgeError::Plugin(format!("plugin age-plugin-{plugin_name} returned no stanzas")));
     }
     Ok((stanzas, labels))
 }
@@ -487,29 +405,15 @@ pub(crate) fn unwrap_plugin_identities(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|e| {
-            AgeError::Plugin(format!(
-                "failed to launch {} (is it installed on PATH?): {e}",
-                bin.display()
-            ))
-        })?;
+        .map_err(|e| AgeError::Plugin(format!("failed to launch {} (is it installed on PATH?): {e}", bin.display())))?;
 
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| AgeError::Plugin("plugin stdin unavailable".into()))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| AgeError::Plugin("plugin stdout unavailable".into()))?;
+    let mut stdin = child.stdin.take().ok_or_else(|| AgeError::Plugin("plugin stdin unavailable".into()))?;
+    let stdout = child.stdout.take().ok_or_else(|| AgeError::Plugin("plugin stdout unavailable".into()))?;
     let mut reader = BufReader::new(stdout);
 
     // Phase 1: send all identities for this plugin, then all header stanzas, then done.
     for id in identities {
-        write_stanza(
-            &mut stdin,
-            &Stanza::new("add-identity", vec![id.clone()], vec![]),
-        )?;
+        write_stanza(&mut stdin, &Stanza::new("add-identity", vec![id.clone()], vec![]))?;
     }
     for s in stanzas {
         let mut args = Vec::with_capacity(2 + s.args.len());
@@ -533,9 +437,7 @@ pub(crate) fn unwrap_plugin_identities(
                 if cmd.args.len() != 1 || cmd.args[0] != "0" || cmd.body.len() != FILE_KEY_SIZE {
                     write_stanza(&mut stdin, &Stanza::new("fail", vec![], vec![]))?;
                     stdin.flush()?;
-                    return Err(AgeError::Plugin(
-                        "plugin returned malformed file-key stanza".into(),
-                    ));
+                    return Err(AgeError::Plugin("plugin returned malformed file-key stanza".into()));
                 }
                 if file_key.is_none() {
                     file_key = Some(cmd.body);
@@ -563,18 +465,12 @@ pub(crate) fn unwrap_plugin_identities(
         return Err(AgeError::Plugin(errors.join("; ")));
     }
     if !status.success() {
-        return Err(AgeError::Plugin(format!(
-            "plugin age-plugin-{plugin_name} exited with {status}"
-        )));
+        return Err(AgeError::Plugin(format!("plugin age-plugin-{plugin_name} exited with {status}")));
     }
     Err(AgeError::IncorrectIdentity)
 }
 
-fn handle_common_plugin_command(
-    cmd: &Stanza,
-    ui: &dyn PluginUi,
-    stdin: &mut impl Write,
-) -> Result<()> {
+fn handle_common_plugin_command(cmd: &Stanza, ui: &dyn PluginUi, stdin: &mut impl Write) -> Result<()> {
     match cmd.stanza_type.as_str() {
         "msg" => {
             let msg = String::from_utf8_lossy(&cmd.body);
@@ -585,17 +481,8 @@ fn handle_common_plugin_command(
         }
         "confirm" => {
             let prompt = String::from_utf8_lossy(&cmd.body);
-            let yes_str = cmd
-                .args
-                .first()
-                .and_then(base64_strict::decode)
-                .and_then(|b| String::from_utf8(b).ok())
-                .unwrap_or_else(|| "yes".to_string());
-            let no_str = cmd
-                .args
-                .get(1)
-                .and_then(base64_strict::decode)
-                .and_then(|b| String::from_utf8(b).ok());
+            let yes_str = cmd.args.first().and_then(base64_strict::decode).and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| "yes".to_string());
+            let no_str = cmd.args.get(1).and_then(base64_strict::decode).and_then(|b| String::from_utf8(b).ok());
             match ui.confirm(&prompt, &yes_str, no_str.as_deref()) {
                 Ok(true) => write_stanza(stdin, &Stanza::new("ok", vec![], b"yes".to_vec()))?,
                 Ok(false) => write_stanza(stdin, &Stanza::new("ok", vec![], b"no".to_vec()))?,
@@ -605,9 +492,7 @@ fn handle_common_plugin_command(
         "request-secret" => {
             let prompt = String::from_utf8_lossy(&cmd.body);
             match ui.request_secret(&prompt) {
-                Ok(secret) => {
-                    write_stanza(stdin, &Stanza::new("ok", vec![], secret.into_bytes()))?
-                }
+                Ok(secret) => write_stanza(stdin, &Stanza::new("ok", vec![], secret.into_bytes()))?,
                 Err(_) => write_stanza(stdin, &Stanza::new("fail", vec![], vec![]))?,
             }
         }
@@ -636,19 +521,12 @@ fn read_stanza(r: &mut impl BufRead) -> Result<Stanza> {
     let mut header_line = Vec::new();
     let n = r.read_until(b'\n', &mut header_line)?;
     if n == 0 || !header_line.ends_with(b"\n") {
-        return Err(AgeError::Plugin(
-            "unexpected EOF reading stanza from plugin".into(),
-        ));
+        return Err(AgeError::Plugin("unexpected EOF reading stanza from plugin".into()));
     }
     let (prefix, args) = split_args(&header_line);
     let mut args = match (prefix, args) {
         ("->", Some(a)) if !a.is_empty() => a,
-        _ => {
-            return Err(AgeError::Plugin(format!(
-                "malformed stanza header from plugin: {:?}",
-                String::from_utf8_lossy(&header_line)
-            )))
-        }
+        _ => return Err(AgeError::Plugin(format!("malformed stanza header from plugin: {:?}", String::from_utf8_lossy(&header_line)))),
     };
     let stanza_type = args.remove(0);
 
@@ -657,24 +535,17 @@ fn read_stanza(r: &mut impl BufRead) -> Result<Stanza> {
         let mut line = Vec::new();
         let n = r.read_until(b'\n', &mut line)?;
         if n == 0 || !line.ends_with(b"\n") {
-            return Err(AgeError::Plugin(
-                "unexpected EOF reading stanza body from plugin".into(),
-            ));
+            return Err(AgeError::Plugin("unexpected EOF reading stanza body from plugin".into()));
         }
         line.pop(); // trailing '\n'
-        let chunk = base64_strict::decode(&line)
-            .ok_or_else(|| AgeError::Plugin("malformed base64 in plugin stanza body".into()))?;
+        let chunk = base64_strict::decode(&line).ok_or_else(|| AgeError::Plugin("malformed base64 in plugin stanza body".into()))?;
         if chunk.len() > BYTES_PER_LINE {
             return Err(AgeError::Plugin("plugin stanza body line too long".into()));
         }
         let chunk_len = chunk.len();
         body.extend_from_slice(&chunk);
         if chunk_len < BYTES_PER_LINE {
-            return Ok(Stanza {
-                stanza_type,
-                args,
-                body,
-            });
+            return Ok(Stanza { stanza_type, args, body });
         }
     }
 }

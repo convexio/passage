@@ -17,10 +17,10 @@ use std::process::Command;
 
 use clap::{CommandFactory, Parser};
 
-use crate::cli::{extract_leading_store_flag, is_known_subcommand, preprocess_args, Cli, Commands};
+use crate::cli::{Cli, Commands, extract_leading_store_flag, is_known_subcommand, preprocess_args};
 use crate::clipboard::run_clear_clip;
 use crate::commands::{remote, store, stores};
-use crate::config::{check_sneaky_path, CliError, Config, Result};
+use crate::config::{CliError, Config, Result, check_sneaky_path};
 
 /// Main CLI entry point. Returns an exit code (0 on success, 2 on device cancel, 1 on error).
 pub fn run() -> i32 {
@@ -45,16 +45,11 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
         && !raw_args[cmd_idx].starts_with('-')
     {
         let ext_config = Config::resolve(leading_store.as_deref())?;
-        if let Some(status) =
-            try_run_extension(&ext_config, &raw_args[cmd_idx], &raw_args[(cmd_idx + 1)..])?
-        {
+        if let Some(status) = try_run_extension(&ext_config, &raw_args[cmd_idx], &raw_args[(cmd_idx + 1)..])? {
             if status == 0 {
                 return Ok(());
             }
-            return Err(CliError::msg(format!(
-                "Extension '{}' exited with status {status}.",
-                raw_args[cmd_idx]
-            )));
+            return Err(CliError::msg(format!("Extension '{}' exited with status {status}.", raw_args[cmd_idx])));
         }
     }
 
@@ -73,11 +68,7 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
             return Ok(());
         }
         Commands::Mangen { dir } => return generate_manpages(&dir),
-        Commands::ClearClip {
-            seconds,
-            hash,
-            selection,
-        } => return run_clear_clip(seconds, &hash, &selection),
+        Commands::ClearClip { seconds, hash, selection } => return run_clear_clip(seconds, &hash, &selection),
         _ => {}
     }
 
@@ -94,41 +85,17 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
             store::cmd_reencrypt(&config, path.as_deref())?;
             Ok(())
         }
-        Commands::Rm {
-            recursive,
-            force,
-            pass_name,
-        } => store::cmd_rm(&config, recursive, force, &pass_name),
-        Commands::Mv {
-            force,
-            old_path,
-            new_path,
-        } => store::cmd_mv_cp(&config, true, force, &old_path, &new_path),
-        Commands::Cp {
-            force,
-            old_path,
-            new_path,
-        } => store::cmd_mv_cp(&config, false, force, &old_path, &new_path),
+        Commands::Rm { recursive, force, pass_name } => store::cmd_rm(&config, recursive, force, &pass_name),
+        Commands::Mv { force, old_path, new_path } => store::cmd_mv_cp(&config, true, force, &old_path, &new_path),
+        Commands::Cp { force, old_path, new_path } => store::cmd_mv_cp(&config, false, force, &old_path, &new_path),
         Commands::Git { args } => git::cmd_git(&config, &args),
-        Commands::Otp {
-            clip,
-            qrcode,
-            pass_name,
-        } => store::cmd_otp(&config, clip, qrcode, &pass_name),
+        Commands::Otp { clip, qrcode, pass_name } => store::cmd_otp(&config, clip, qrcode, &pass_name),
         Commands::Recipients { action } => store::cmd_recipients(&config, action),
         Commands::Audit(args) => commands::audit::cmd_audit(&config, args),
-        Commands::Init {
-            classic,
-            no_git,
-            recovery,
-        } => store::cmd_init(&config, classic, no_git, recovery),
+        Commands::Init { classic, no_git, recovery } => store::cmd_init(&config, classic, no_git, recovery),
         Commands::Ask(args) => remote::cmd_ask(&config, args),
         Commands::Pair(args) => remote::cmd_pair(&config, args),
-        Commands::Stores { .. }
-        | Commands::Completions { .. }
-        | Commands::Version
-        | Commands::Mangen { .. }
-        | Commands::ClearClip { .. } => unreachable!(),
+        Commands::Stores { .. } | Commands::Completions { .. } | Commands::Version | Commands::Mangen { .. } | Commands::ClearClip { .. } => unreachable!(),
     }
 }
 

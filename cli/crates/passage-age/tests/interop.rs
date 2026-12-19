@@ -6,18 +6,12 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use passage_age::{
-    decrypt, encrypt, parse_header, parse_identities_file, parse_recipient, parse_recipients_file,
-    AgeError, AgeIdentity, AgeRecipient, HybridIdentity, ScryptIdentity, ScryptRecipient,
-    SoftwareTagKey, TagIdentity, TagRecipient, TagRecipientKind, X25519Identity,
+    AgeError, AgeIdentity, AgeRecipient, HybridIdentity, ScryptIdentity, ScryptRecipient, SoftwareTagKey, TagIdentity, TagRecipient, TagRecipientKind,
+    X25519Identity, decrypt, encrypt, parse_header, parse_identities_file, parse_recipient, parse_recipients_file,
 };
 
 fn has_bin(bin: &str, arg: &str) -> bool {
-    Command::new(bin)
-        .arg(arg)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
+    Command::new(bin).arg(arg).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok()
 }
 
 fn run_cmd(bin: &str, args: &[&str], input: &[u8]) -> Vec<u8> {
@@ -35,21 +29,12 @@ fn run_cmd(bin: &str, args: &[&str], input: &[u8]) -> Vec<u8> {
     });
     let out = child.wait_with_output().unwrap();
     writer.join().unwrap();
-    assert!(
-        out.status.success(),
-        "{bin} {:?} failed: {}",
-        args,
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "{bin} {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
     out.stdout
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "passage-age-test-{tag}-{}-{}",
-        std::process::id(),
-        rand::random::<u64>()
-    ));
+    let dir = std::env::temp_dir().join(format!("passage-age-test-{tag}-{}-{}", std::process::id(), rand::random::<u64>()));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -144,11 +129,7 @@ fn interop_tagged_recipients_with_age_cli() {
     // age v1.3.2 encrypts natively to age1tag1... and age1tagpq1...
     for post_quantum in [false, true] {
         let id = TagIdentity::new(SoftwareTagKey::generate(post_quantum));
-        let recipient = if post_quantum {
-            id.post_quantum_recipient().unwrap()
-        } else {
-            id.classic_recipient()
-        };
+        let recipient = if post_quantum { id.post_quantum_recipient().unwrap() } else { id.classic_recipient() };
         let parsed = TagRecipient::parse(&recipient.encoded()).unwrap();
         assert_eq!(parsed.encoded(), recipient.encoded());
 
@@ -163,14 +144,7 @@ fn interop_tagged_recipients_with_age_cli() {
         // passage-age encrypt -> tag matching & decrypt
         let ct_from_rust = encrypt(message, &[&parsed], false).unwrap();
         let hdr2 = parse_header(&ct_from_rust).unwrap();
-        assert_eq!(
-            hdr2.stanzas[0].stanza_type,
-            if post_quantum {
-                "mlkem768p256tag"
-            } else {
-                "p256tag"
-            }
-        );
+        assert_eq!(hdr2.stanzas[0].stanza_type, if post_quantum { "mlkem768p256tag" } else { "p256tag" });
         assert!(parsed.can_decrypt(&hdr2));
         assert_eq!(decrypt(&ct_from_rust, &[&id]).unwrap(), message);
     }
@@ -180,12 +154,7 @@ fn interop_tagged_recipients_with_age_cli() {
         let id = TagIdentity::new(SoftwareTagKey::generate(false));
         let recipient = id.piv_recipient(hrp);
         let parsed = TagRecipient::parse(&recipient.encoded()).unwrap();
-        assert_eq!(
-            parsed.kind,
-            TagRecipientKind::PivP256 {
-                hrp: hrp.to_string()
-            }
-        );
+        assert_eq!(parsed.kind, TagRecipientKind::PivP256 { hrp: hrp.to_string() });
         let ct = encrypt(message, &[&parsed], false).unwrap();
         let hdr = parse_header(&ct).unwrap();
         assert_eq!(hdr.stanzas[0].stanza_type, "piv-p256");
@@ -202,10 +171,7 @@ fn interop_ssh_ed25519_and_rsa_both_directions() {
     }
     let message = b"encrypted over ssh keys\n";
 
-    for (tag, keygen_args) in [
-        ("ed25519", vec!["-t", "ed25519"]),
-        ("rsa", vec!["-t", "rsa", "-b", "3072"]),
-    ] {
+    for (tag, keygen_args) in [("ed25519", vec!["-t", "ed25519"]), ("rsa", vec!["-t", "rsa", "-b", "3072"])] {
         let dir = temp_dir(&format!("ssh-{tag}"));
         let priv_path = dir.join("id");
         let pub_path = dir.join("id.pub");
@@ -246,17 +212,11 @@ fn scrypt_round_trip_and_sole_recipient_rule() {
     assert_eq!(decrypt(&ct, &[&id]).unwrap(), message);
 
     let wrong = ScryptIdentity::new("wrong-horse");
-    assert!(matches!(
-        decrypt(&ct, &[&wrong]),
-        Err(AgeError::NoIdentityMatch(_))
-    ));
+    assert!(matches!(decrypt(&ct, &[&wrong]), Err(AgeError::NoIdentityMatch(_))));
 
     // Scrypt cannot be combined with any other recipient!
     let x = X25519Identity::generate().recipient();
-    assert!(matches!(
-        encrypt(message, &[&recip, &x], false),
-        Err(AgeError::IncompatibleRecipients(_))
-    ));
+    assert!(matches!(encrypt(message, &[&recip, &x], false), Err(AgeError::IncompatibleRecipients(_))));
 }
 
 #[test]
@@ -267,11 +227,7 @@ fn recipients_file_and_pq_classic_mixing_rules() {
     let tag_pq = TagIdentity::new(SoftwareTagKey::generate(true));
 
     // Parsing .age-recipients ignores comments and blank lines.
-    let contents = format!(
-        "# desktop\n{}\n\n  {}\n",
-        classic.recipient().encoded(),
-        tag_classic.classic_recipient().encoded()
-    );
+    let contents = format!("# desktop\n{}\n\n  {}\n", classic.recipient().encoded(), tag_classic.classic_recipient().encoded());
     let parsed = parse_recipients_file(&contents).unwrap();
     assert_eq!(parsed.len(), 2);
 
@@ -289,16 +245,6 @@ fn recipients_file_and_pq_classic_mixing_rules() {
     assert_eq!(decrypt(&ct_pq, &[&tag_pq]).unwrap(), b"multi-pq");
 
     // Mixing PQ and classic fails
-    assert!(matches!(
-        encrypt(b"mixed", &[&classic.recipient(), &pq_recip], false),
-        Err(AgeError::IncompatibleRecipients(_))
-    ));
-    assert!(matches!(
-        encrypt(
-            b"mixed-tag",
-            &[&tag_classic.classic_recipient(), &tag_pq_recip],
-            false
-        ),
-        Err(AgeError::IncompatibleRecipients(_))
-    ));
+    assert!(matches!(encrypt(b"mixed", &[&classic.recipient(), &pq_recip], false), Err(AgeError::IncompatibleRecipients(_))));
+    assert!(matches!(encrypt(b"mixed-tag", &[&tag_classic.classic_recipient(), &tag_pq_recip], false), Err(AgeError::IncompatibleRecipients(_))));
 }

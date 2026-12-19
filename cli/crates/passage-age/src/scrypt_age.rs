@@ -1,14 +1,14 @@
 use std::collections::BTreeSet;
 
-use rand::rngs::OsRng;
 use rand::RngCore;
-use scrypt::{scrypt, Params};
+use rand::rngs::OsRng;
+use scrypt::{Params, scrypt};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::base64_strict;
 use crate::error::{AgeError, Result};
 use crate::header::Stanza;
-use crate::primitives::{aead_decrypt_zero_nonce, aead_encrypt_zero_nonce, FILE_KEY_SIZE};
+use crate::primitives::{FILE_KEY_SIZE, aead_decrypt_zero_nonce, aead_encrypt_zero_nonce};
 use crate::{AgeIdentity, AgeRecipient};
 
 const SCRYPT_LABEL: &[u8] = b"age-encryption.org/v1/scrypt";
@@ -25,17 +25,12 @@ pub struct ScryptRecipient {
 
 impl ScryptRecipient {
     pub fn new(passphrase: impl AsRef<[u8]>) -> Self {
-        Self {
-            passphrase: passphrase.as_ref().to_vec(),
-            work_factor: DEFAULT_WORK_FACTOR,
-        }
+        Self { passphrase: passphrase.as_ref().to_vec(), work_factor: DEFAULT_WORK_FACTOR }
     }
 
     pub fn with_work_factor(mut self, log_n: u8) -> Result<Self> {
         if !(1..=22).contains(&log_n) {
-            return Err(AgeError::InvalidEncoding(format!(
-                "invalid scrypt work factor: {log_n}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("invalid scrypt work factor: {log_n}")));
         }
         self.work_factor = log_n;
         Ok(self)
@@ -51,11 +46,7 @@ impl AgeRecipient for ScryptRecipient {
         let body = aead_encrypt_zero_nonce(&key, file_key)?;
         key.zeroize();
 
-        Ok(vec![Stanza::new(
-            "scrypt",
-            vec![base64_strict::encode(&salt), self.work_factor.to_string()],
-            body,
-        )])
+        Ok(vec![Stanza::new("scrypt", vec![base64_strict::encode(&salt), self.work_factor.to_string()], body)])
     }
 
     fn labels(&self) -> BTreeSet<String> {
@@ -80,10 +71,7 @@ pub struct ScryptIdentity {
 
 impl ScryptIdentity {
     pub fn new(passphrase: impl AsRef<[u8]>) -> Self {
-        Self {
-            passphrase: passphrase.as_ref().to_vec(),
-            max_work_factor: DEFAULT_MAX_WORK_FACTOR,
-        }
+        Self { passphrase: passphrase.as_ref().to_vec(), max_work_factor: DEFAULT_MAX_WORK_FACTOR }
     }
 
     pub fn with_max_work_factor(mut self, max_log_n: u8) -> Self {
@@ -98,33 +86,23 @@ impl AgeIdentity for ScryptIdentity {
             return Err(AgeError::IncorrectIdentity);
         };
         if stanzas.len() != 1 {
-            return Err(AgeError::Header(
-                "an scrypt recipient must be the only one".into(),
-            ));
+            return Err(AgeError::Header("an scrypt recipient must be the only one".into()));
         }
         if stanza.args.len() != 2 {
             return Err(AgeError::Header("invalid scrypt recipient block".into()));
         }
-        let salt = base64_strict::decode(&stanza.args[0])
-            .filter(|s| s.len() == SALT_SIZE)
-            .ok_or_else(|| AgeError::Header("invalid scrypt recipient block".into()))?;
+        let salt =
+            base64_strict::decode(&stanza.args[0]).filter(|s| s.len() == SALT_SIZE).ok_or_else(|| AgeError::Header("invalid scrypt recipient block".into()))?;
 
         let w = &stanza.args[1];
         let w_bytes = w.as_bytes();
-        if w_bytes.is_empty()
-            || w_bytes[0] == b'0'
-            || !w_bytes.iter().all(|b| b.is_ascii_digit())
-        {
-            return Err(AgeError::Header(
-                "scrypt work factor encoding invalid".into(),
-            ));
+        if w_bytes.is_empty() || w_bytes[0] == b'0' || !w_bytes.iter().all(|b| b.is_ascii_digit()) {
+            return Err(AgeError::Header("scrypt work factor encoding invalid".into()));
         }
         if w.len() > 2 {
             return Err(AgeError::Header("scrypt work factor too large".into()));
         }
-        let log_n: u8 = w
-            .parse()
-            .map_err(|_| AgeError::Header("scrypt work factor too large".into()))?;
+        let log_n: u8 = w.parse().map_err(|_| AgeError::Header("scrypt work factor too large".into()))?;
         if log_n > self.max_work_factor {
             return Err(AgeError::Header("scrypt work factor too large".into()));
         }
@@ -141,10 +119,8 @@ fn derive_scrypt_key(passphrase: &[u8], salt: &[u8], log_n: u8) -> Result<[u8; 3
     full_salt.extend_from_slice(SCRYPT_LABEL);
     full_salt.extend_from_slice(salt);
 
-    let params = Params::new(log_n, 8, 1, 32)
-        .map_err(|e| AgeError::Header(format!("invalid scrypt parameters: {e}")))?;
+    let params = Params::new(log_n, 8, 1, 32).map_err(|e| AgeError::Header(format!("invalid scrypt parameters: {e}")))?;
     let mut out = [0u8; 32];
-    scrypt(passphrase, &full_salt, &params, &mut out)
-        .map_err(|e| AgeError::Header(format!("scrypt derivation failed: {e}")))?;
+    scrypt(passphrase, &full_salt, &params, &mut out).map_err(|e| AgeError::Header(format!("scrypt derivation failed: {e}")))?;
     Ok(out)
 }

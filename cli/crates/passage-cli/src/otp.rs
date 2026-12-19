@@ -45,31 +45,13 @@ pub struct Otp {
 }
 
 impl Otp {
-    pub fn new(
-        kind: OtpKind,
-        secret: Vec<u8>,
-        algorithm: OtpAlgorithm,
-        digits: u32,
-        steam: bool,
-    ) -> Self {
+    pub fn new(kind: OtpKind, secret: Vec<u8>, algorithm: OtpAlgorithm, digits: u32, steam: bool) -> Self {
         let kind = match kind {
-            OtpKind::Totp { period } if !(1..=86_400).contains(&period) => {
-                OtpKind::Totp { period: 30 }
-            }
+            OtpKind::Totp { period } if !(1..=86_400).contains(&period) => OtpKind::Totp { period: 30 },
             other => other,
         };
-        let digits = if (1..=10).contains(&digits) {
-            digits
-        } else {
-            6
-        };
-        Self {
-            kind,
-            secret,
-            algorithm,
-            digits,
-            steam,
-        }
+        let digits = if (1..=10).contains(&digits) { digits } else { 6 };
+        Self { kind, secret, algorithm, digits, steam }
     }
 
     /// Parses an `otpauth://` URI (totp, hotp, steam).
@@ -88,17 +70,11 @@ impl Otp {
             return None;
         }
 
-        let steam = otp_type == "steam"
-            || q.get("encoder")
-                .map(|v| v.eq_ignore_ascii_case("steam"))
-                .unwrap_or(false);
+        let steam = otp_type == "steam" || q.get("encoder").map(|v| v.eq_ignore_ascii_case("steam")).unwrap_or(false);
 
         let kind = match otp_type.as_str() {
             "totp" | "steam" => {
-                let period = q
-                    .get("period")
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .unwrap_or(30);
+                let period = q.get("period").and_then(|v| v.parse::<u64>().ok()).unwrap_or(30);
                 OtpKind::Totp { period }
             }
             "hotp" => {
@@ -108,17 +84,8 @@ impl Otp {
             _ => return None,
         };
 
-        let algorithm = q
-            .get("algorithm")
-            .and_then(|v| OtpAlgorithm::parse(v))
-            .unwrap_or(OtpAlgorithm::Sha1);
-        let digits = if steam {
-            5
-        } else {
-            q.get("digits")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(6)
-        };
+        let algorithm = q.get("algorithm").and_then(|v| OtpAlgorithm::parse(v)).unwrap_or(OtpAlgorithm::Sha1);
+        let digits = if steam { 5 } else { q.get("digits").and_then(|v| v.parse::<u32>().ok()).unwrap_or(6) };
 
         Some(Self::new(kind, secret, algorithm, digits, steam))
     }
@@ -129,10 +96,7 @@ impl Otp {
         if secret.is_empty() {
             return None;
         }
-        let otp_type = fields
-            .get("otp_type")
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_else(|| "totp".to_string());
+        let otp_type = fields.get("otp_type").map(|s| s.to_ascii_lowercase()).unwrap_or_else(|| "totp".to_string());
         let kind = match otp_type.as_str() {
             "totp" => {
                 let period = fields
@@ -149,22 +113,9 @@ impl Otp {
             }
             _ => return None,
         };
-        let steam = fields
-            .get("otp_representation")
-            .map(|v| v.eq_ignore_ascii_case("steamguard"))
-            .unwrap_or(false);
-        let algorithm = fields
-            .get("otp_algorithm")
-            .and_then(|v| OtpAlgorithm::parse(v))
-            .unwrap_or(OtpAlgorithm::Sha1);
-        let digits = if steam {
-            5
-        } else {
-            fields
-                .get("otp_digits")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(6)
-        };
+        let steam = fields.get("otp_representation").map(|v| v.eq_ignore_ascii_case("steamguard")).unwrap_or(false);
+        let algorithm = fields.get("otp_algorithm").and_then(|v| OtpAlgorithm::parse(v)).unwrap_or(OtpAlgorithm::Sha1);
+        let digits = if steam { 5 } else { fields.get("otp_digits").and_then(|v| v.parse::<u32>().ok()).unwrap_or(6) };
         Some(Self::new(kind, secret, algorithm, digits, steam))
     }
 
@@ -197,10 +148,7 @@ impl Otp {
 
     /// Generates the current code for `SystemTime::now()`.
     pub fn code_now(&self) -> String {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         self.code_at_unix(secs)
     }
 
@@ -234,10 +182,8 @@ impl Otp {
         };
 
         let offset = (mac[mac.len() - 1] & 0x0f) as usize;
-        let mut value = ((u32::from(mac[offset] & 0x7f)) << 24)
-            | (u32::from(mac[offset + 1]) << 16)
-            | (u32::from(mac[offset + 2]) << 8)
-            | u32::from(mac[offset + 3]);
+        let mut value =
+            ((u32::from(mac[offset] & 0x7f)) << 24) | (u32::from(mac[offset + 1]) << 16) | (u32::from(mac[offset + 2]) << 8) | u32::from(mac[offset + 3]);
 
         if self.steam {
             let mut out = String::with_capacity(5);
@@ -305,9 +251,6 @@ mod tests {
 
         let entry2 = "pw\notpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP\n";
         let otp2 = Otp::parse_entry(entry2).unwrap();
-        assert_eq!(
-            otp.code_at_unix(1_700_000_000),
-            otp2.code_at_unix(1_700_000_000)
-        );
+        assert_eq!(otp.code_at_unix(1_700_000_000), otp2.code_at_unix(1_700_000_000));
     }
 }

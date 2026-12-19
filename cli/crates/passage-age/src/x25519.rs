@@ -1,5 +1,5 @@
-use rand::rngs::OsRng;
 use rand::RngCore;
+use rand::rngs::OsRng;
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -7,10 +7,8 @@ use crate::base64_strict;
 use crate::bech32_age;
 use crate::error::{AgeError, Result};
 use crate::header::Stanza;
-use crate::primitives::{
-    aead_decrypt_zero_nonce, aead_encrypt_zero_nonce, hkdf_sha256_32, FILE_KEY_SIZE,
-};
-use crate::{unwrap_first, AgeIdentity, AgeRecipient};
+use crate::primitives::{FILE_KEY_SIZE, aead_decrypt_zero_nonce, aead_encrypt_zero_nonce, hkdf_sha256_32};
+use crate::{AgeIdentity, AgeRecipient, unwrap_first};
 
 const X25519_LABEL: &[u8] = b"age-encryption.org/v1/X25519";
 
@@ -28,14 +26,10 @@ impl X25519Recipient {
     pub fn parse(s: &str) -> Result<Self> {
         let (hrp, data) = bech32_age::decode(s)?;
         if hrp != "age" {
-            return Err(AgeError::InvalidEncoding(format!(
-                "malformed recipient: invalid type {hrp}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("malformed recipient: invalid type {hrp}")));
         }
         if data.len() != 32 {
-            return Err(AgeError::InvalidEncoding(
-                "malformed recipient: invalid X25519 public key".into(),
-            ));
+            return Err(AgeError::InvalidEncoding("malformed recipient: invalid X25519 public key".into()));
         }
         let mut pk = [0u8; 32];
         pk.copy_from_slice(&data);
@@ -58,9 +52,7 @@ impl AgeRecipient for X25519Recipient {
         let their_pk = PublicKey::from(self.public_key);
         let shared = ephemeral.diffie_hellman(&their_pk);
         if !shared.was_contributory() {
-            return Err(AgeError::InvalidEncoding(
-                "invalid X25519 recipient (low-order point)".into(),
-            ));
+            return Err(AgeError::InvalidEncoding("invalid X25519 recipient (low-order point)".into()));
         }
 
         let mut salt = [0u8; 64];
@@ -70,11 +62,7 @@ impl AgeRecipient for X25519Recipient {
         let body = aead_encrypt_zero_nonce(&key, file_key)?;
         key.zeroize();
 
-        Ok(vec![Stanza::new(
-            "X25519",
-            vec![base64_strict::encode(share.as_bytes())],
-            body,
-        )])
+        Ok(vec![Stanza::new("X25519", vec![base64_strict::encode(share.as_bytes())], body)])
     }
 
     fn encoded(&self) -> String {
@@ -100,18 +88,13 @@ impl X25519Identity {
     pub fn from_bytes(secret: [u8; 32]) -> Self {
         let sk = StaticSecret::from(secret);
         let pk = PublicKey::from(&sk);
-        Self {
-            secret,
-            public: pk.to_bytes(),
-        }
+        Self { secret, public: pk.to_bytes() }
     }
 
     pub fn parse(s: &str) -> Result<Self> {
         let (hrp, data) = bech32_age::decode(s)?;
         if hrp != "AGE-SECRET-KEY-" {
-            return Err(AgeError::InvalidEncoding(format!(
-                "malformed secret key: unknown type {hrp}"
-            )));
+            return Err(AgeError::InvalidEncoding(format!("malformed secret key: unknown type {hrp}")));
         }
         if data.len() != 32 {
             return Err(AgeError::InvalidEncoding("malformed secret key".into()));
@@ -126,9 +109,7 @@ impl X25519Identity {
     }
 
     pub fn recipient(&self) -> X25519Recipient {
-        X25519Recipient {
-            public_key: self.public,
-        }
+        X25519Recipient { public_key: self.public }
     }
 
     fn unwrap_stanza(&self, stanza: &Stanza) -> Result<Vec<u8>> {
@@ -138,9 +119,8 @@ impl X25519Identity {
         if stanza.args.len() != 1 {
             return Err(AgeError::Header("invalid X25519 recipient block".into()));
         }
-        let share_vec = base64_strict::decode(&stanza.args[0])
-            .filter(|b| b.len() == 32)
-            .ok_or_else(|| AgeError::Header("invalid X25519 recipient block".into()))?;
+        let share_vec =
+            base64_strict::decode(&stanza.args[0]).filter(|b| b.len() == 32).ok_or_else(|| AgeError::Header("invalid X25519 recipient block".into()))?;
         let mut share_arr = [0u8; 32];
         share_arr.copy_from_slice(&share_vec);
 

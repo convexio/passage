@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rand::seq::SliceRandom;
 use rand::Rng;
+use rand::seq::SliceRandom;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest as Sha1Digest, Sha1};
@@ -196,11 +196,7 @@ pub fn parse_entry_metadata(entry_path: &str, text: &str) -> EntryMetadata {
     let is_otp_only = first_lower.starts_with("otpauth://");
     let has_otp = Otp::parse_entry(&normalized).is_some();
 
-    let password = if is_passkey || is_otp_only || first.is_empty() {
-        None
-    } else {
-        Some(first.to_string())
-    };
+    let password = if is_passkey || is_otp_only || first.is_empty() { None } else { Some(first.to_string()) };
 
     let guessed_domain = url_domain.or_else(|| guess_domain_from_path(entry_path));
     if is_passkey && passkey_rp.is_none() {
@@ -209,31 +205,14 @@ pub fn parse_entry_metadata(entry_path: &str, text: &str) -> EntryMetadata {
 
     let has_login_metadata = has_username || guessed_domain.is_some();
 
-    EntryMetadata {
-        entry_path: entry_path.to_string(),
-        password,
-        is_passkey,
-        is_otp_only,
-        has_otp,
-        has_login_metadata,
-        domain: guessed_domain,
-        passkey_rp,
-    }
+    EntryMetadata { entry_path: entry_path.to_string(), password, is_passkey, is_otp_only, has_otp, has_login_metadata, domain: guessed_domain, passkey_rp }
 }
 
 fn extract_host(raw: &str) -> Option<String> {
-    let candidate = if raw.contains("://") {
-        raw.to_string()
-    } else {
-        format!("https://{raw}")
-    };
+    let candidate = if raw.contains("://") { raw.to_string() } else { format!("https://{raw}") };
     let parsed = url::Url::parse(&candidate).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
-    if host.contains('.') {
-        Some(host.trim_start_matches("www.").to_string())
-    } else {
-        None
-    }
+    if host.contains('.') { Some(host.trim_start_matches("www.").to_string()) } else { None }
 }
 
 fn guess_domain_from_path(entry_path: &str) -> Option<String> {
@@ -258,11 +237,7 @@ fn looks_like_domain(s: &str) -> bool {
     if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
         return false;
     }
-    parts.iter().all(|p| {
-        !p.is_empty()
-            && p.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    })
+    parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
 }
 
 /// Computes uppercase 40-char SHA-1 hex digest (used for HIBP k-anonymity).
@@ -451,17 +426,8 @@ const COMMON_PASSWORDS: &[&str] = &[
     "example",
 ];
 
-const KEYBOARD_ROWS: &[&str] = &[
-    "qwertyuiop",
-    "qwertzuiop",
-    "asdfghjkl",
-    "zxcvbnm",
-    "yxcvbnm",
-    "1234567890",
-    "0987654321",
-    "abcdefghijklmnopqrstuvwxyz",
-    "zyxwvutsrqponmlkjihgfedcba",
-];
+const KEYBOARD_ROWS: &[&str] =
+    &["qwertyuiop", "qwertzuiop", "asdfghjkl", "zxcvbnm", "yxcvbnm", "1234567890", "0987654321", "abcdefghijklmnopqrstuvwxyz", "zyxwvutsrqponmlkjihgfedcba"];
 
 /// Deterministic password strength estimator (mirrored 1-for-1 in PassageKit `PasswordStrength.swift`).
 pub fn assess_password_strength(password: &str) -> StrengthAssessment {
@@ -470,11 +436,7 @@ pub fn assess_password_strength(password: &str) -> StrengthAssessment {
     let mut reasons = Vec::new();
 
     if len == 0 {
-        return StrengthAssessment {
-            strength: PasswordStrength::VeryWeak,
-            entropy_bits: 0.0,
-            reasons: vec!["empty password".to_string()],
-        };
+        return StrengthAssessment { strength: PasswordStrength::VeryWeak, entropy_bits: 0.0, reasons: vec!["empty password".to_string()] };
     }
 
     let lower = password.to_ascii_lowercase();
@@ -482,16 +444,10 @@ pub fn assess_password_strength(password: &str) -> StrengthAssessment {
     let leet_base = deleet(&stripped_base);
 
     let is_common_exact = COMMON_PASSWORDS.contains(&lower.as_str());
-    let is_common_base = !stripped_base.is_empty()
-        && (COMMON_PASSWORDS.contains(&stripped_base.as_str())
-            || COMMON_PASSWORDS.contains(&leet_base.as_str()));
+    let is_common_base = !stripped_base.is_empty() && (COMMON_PASSWORDS.contains(&stripped_base.as_str()) || COMMON_PASSWORDS.contains(&leet_base.as_str()));
 
     if is_common_exact {
-        return StrengthAssessment {
-            strength: PasswordStrength::VeryWeak,
-            entropy_bits: 8.0,
-            reasons: vec!["common breached password".to_string()],
-        };
+        return StrengthAssessment { strength: PasswordStrength::VeryWeak, entropy_bits: 8.0, reasons: vec!["common breached password".to_string()] };
     }
 
     // Check diceware-style passphrase (e.g. `correct-horse-battery-staple-mango` from `passage generate --words 5`).
@@ -501,11 +457,7 @@ pub fn assess_password_strength(password: &str) -> StrengthAssessment {
             if passphrase_bits < 60.0 {
                 reasons.push("short passphrase".to_string());
             }
-            return StrengthAssessment {
-                strength,
-                entropy_bits: round1(passphrase_bits),
-                reasons,
-            };
+            return StrengthAssessment { strength, entropy_bits: round1(passphrase_bits), reasons };
         }
     }
 
@@ -610,11 +562,7 @@ pub fn assess_password_strength(password: &str) -> StrengthAssessment {
         strength = PasswordStrength::Weak;
     }
 
-    StrengthAssessment {
-        strength,
-        entropy_bits: round1(bits),
-        reasons,
-    }
+    StrengthAssessment { strength, entropy_bits: round1(bits), reasons }
 }
 
 fn classify_bits(bits: f64, len: usize) -> PasswordStrength {
@@ -633,9 +581,7 @@ fn detect_passphrase_entropy(chars: &[char], password: &str) -> Option<f64> {
     if chars.len() < 16 {
         return None;
     }
-    let sep = ['-', '_', ' ', '.']
-        .into_iter()
-        .find(|&s| password.matches(s).count() >= 3)?;
+    let sep = ['-', '_', ' ', '.'].into_iter().find(|&s| password.matches(s).count() >= 3)?;
     let words: Vec<&str> = password.split(sep).filter(|w| !w.is_empty()).collect();
     if words.len() < 4 {
         return None;
@@ -659,9 +605,7 @@ fn detect_passphrase_entropy(chars: &[char], password: &str) -> Option<f64> {
 }
 
 fn strip_common_affixes(lower: &str) -> String {
-    lower
-        .trim_matches(|c: char| c.is_ascii_digit() || c.is_ascii_punctuation() || c.is_whitespace())
-        .to_string()
+    lower.trim_matches(|c: char| c.is_ascii_digit() || c.is_ascii_punctuation() || c.is_whitespace()).to_string()
 }
 
 fn deleet(s: &str) -> String {
@@ -698,11 +642,7 @@ fn keyboard_and_sequence_penalty(lower: &str) -> f64 {
         }
     }
     let count = matched.into_iter().filter(|&m| m).count();
-    if count >= 4 {
-        (count - 2) as f64 * 0.75
-    } else {
-        0.0
-    }
+    if count >= 4 { (count - 2) as f64 * 0.75 } else { 0.0 }
 }
 
 fn round1(v: f64) -> f64 {
@@ -725,11 +665,7 @@ pub fn run_local_audit(
     let mut otp_only_skipped = 0usize;
 
     // Track passkey relying parties so password entries covered by a passkey don't trigger missing-2FA.
-    let passkey_rps: HashSet<String> = entries
-        .iter()
-        .filter(|e| e.is_passkey)
-        .filter_map(|e| e.passkey_rp.clone())
-        .collect();
+    let passkey_rps: HashSet<String> = entries.iter().filter(|e| e.is_passkey).filter_map(|e| e.passkey_rp.clone()).collect();
 
     // Group identical passwords by in-memory SHA-256 hash.
     let mut reuse_groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -756,10 +692,7 @@ pub fn run_local_audit(
                     severity: Severity::Critical,
                     kind: FindingKind::BreachedPassword,
                     target: entry.entry_path.clone(),
-                    message: format!(
-                        "Password appeared in {count} known data breach{}.",
-                        if count == 1 { "" } else { "es" }
-                    ),
+                    message: format!("Password appeared in {count} known data breach{}.", if count == 1 { "" } else { "es" }),
                     breach_count: Some(count),
                     related_entries: Vec::new(),
                 });
@@ -770,11 +703,7 @@ pub fn run_local_audit(
         let assessment = assess_password_strength(pw);
         match assessment.strength {
             PasswordStrength::VeryWeak => {
-                let detail = if assessment.reasons.is_empty() {
-                    format!("~{:.0} bits", assessment.entropy_bits)
-                } else {
-                    assessment.reasons.join(", ")
-                };
+                let detail = if assessment.reasons.is_empty() { format!("~{:.0} bits", assessment.entropy_bits) } else { assessment.reasons.join(", ") };
                 findings.push(AuditFinding {
                     severity: Severity::High,
                     kind: FindingKind::VeryWeakPassword,
@@ -785,11 +714,7 @@ pub fn run_local_audit(
                 });
             }
             PasswordStrength::Weak => {
-                let detail = if assessment.reasons.is_empty() {
-                    format!("~{:.0} bits", assessment.entropy_bits)
-                } else {
-                    assessment.reasons.join(", ")
-                };
+                let detail = if assessment.reasons.is_empty() { format!("~{:.0} bits", assessment.entropy_bits) } else { assessment.reasons.join(", ") };
                 findings.push(AuditFinding {
                     severity: Severity::Medium,
                     kind: FindingKind::WeakPassword,
@@ -804,18 +729,11 @@ pub fn run_local_audit(
 
         // 3. Reuse grouping
         let digest = sha256_hex(pw);
-        reuse_groups
-            .entry(digest)
-            .or_default()
-            .push(entry.entry_path.clone());
+        reuse_groups.entry(digest).or_default().push(entry.entry_path.clone());
 
         // 4. Missing 2FA / passkey hint (informational)
         if !skip_2fa && entry.has_login_metadata && !entry.has_otp {
-            let covered_by_passkey = entry
-                .domain
-                .as_ref()
-                .map(|d| passkey_rps.contains(d))
-                .unwrap_or(false);
+            let covered_by_passkey = entry.domain.as_ref().map(|d| passkey_rps.contains(d)).unwrap_or(false);
             if !covered_by_passkey {
                 findings.push(AuditFinding {
                     severity: Severity::Info,
@@ -860,12 +778,7 @@ pub fn run_local_audit(
     }
 
     // Sort highest severity first, then kind, then target path.
-    findings.sort_by(|a, b| {
-        b.severity
-            .cmp(&a.severity)
-            .then_with(|| a.kind.cmp(&b.kind))
-            .then_with(|| a.target.cmp(&b.target))
-    });
+    findings.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.kind.cmp(&b.kind)).then_with(|| a.target.cmp(&b.target)));
 
     let mut summary = AuditSummary {
         entries_scanned: entries.len() + unreadable_paths.len(),
@@ -914,10 +827,7 @@ pub fn parse_hibp_range_response(prefix: &str, body: &str) -> HashMap<String, u6
         if count == 0 {
             continue;
         }
-        out.insert(
-            format!("{prefix_upper}{}", suffix_clean.to_ascii_uppercase()),
-            count,
-        );
+        out.insert(format!("{prefix_upper}{}", suffix_clean.to_ascii_uppercase()), count);
     }
     out
 }
@@ -927,19 +837,12 @@ pub fn parse_hibp_range_response(prefix: &str, body: &str) -> HashMap<String, u6
 /// - deduplicated prefixes
 /// - random dummy prefixes when querying small sets (< 4 unique prefixes)
 /// - shuffled request order and bounded concurrency
-pub async fn check_hibp_online(
-    sha1_hashes: &BTreeSet<String>,
-    base_url: &str,
-) -> Result<HashMap<String, u64>> {
+pub async fn check_hibp_online(sha1_hashes: &BTreeSet<String>, base_url: &str) -> Result<HashMap<String, u64>> {
     if sha1_hashes.is_empty() {
         return Ok(HashMap::new());
     }
 
-    let mut prefixes_set: HashSet<String> = sha1_hashes
-        .iter()
-        .filter(|h| h.len() == 40)
-        .map(|h| h[..5].to_ascii_uppercase())
-        .collect();
+    let mut prefixes_set: HashSet<String> = sha1_hashes.iter().filter(|h| h.len() == 40).map(|h| h[..5].to_ascii_uppercase()).collect();
 
     // Pad tiny batches with random dummy prefixes so single-entry lookups don't stand out.
     let mut rng = rand::thread_rng();
@@ -966,19 +869,14 @@ pub async fn check_hibp_online(
         let base = base.clone();
         let sem = Arc::clone(&sem);
         handles.push(tokio::spawn(async move {
-            let _permit = sem
-                .acquire_owned()
-                .await
-                .map_err(|e| CliError::msg(format!("Error: semaphore closed: {e}")))?;
+            let _permit = sem.acquire_owned().await.map_err(|e| CliError::msg(format!("Error: semaphore closed: {e}")))?;
             fetch_hibp_prefix(&client, &base, &prefix).await
         }));
     }
 
     let mut matches = HashMap::new();
     for handle in handles {
-        let range_map = handle
-            .await
-            .map_err(|e| CliError::msg(format!("Error: breach-check task failed: {e}")))??;
+        let range_map = handle.await.map_err(|e| CliError::msg(format!("Error: breach-check task failed: {e}")))??;
         for (full_hash, count) in range_map {
             if sha1_hashes.contains(&full_hash) {
                 matches.insert(full_hash, count);
@@ -989,67 +887,38 @@ pub async fn check_hibp_online(
     Ok(matches)
 }
 
-async fn fetch_hibp_prefix(
-    client: &reqwest::Client,
-    base_url: &str,
-    prefix: &str,
-) -> Result<HashMap<String, u64>> {
+async fn fetch_hibp_prefix(client: &reqwest::Client, base_url: &str, prefix: &str) -> Result<HashMap<String, u64>> {
     let url = format!("{base_url}/range/{prefix}");
     let mut attempt = 0u32;
     loop {
-        let resp = client
-            .get(&url)
-            .header("Add-Padding", "true")
-            .send()
-            .await
-            .map_err(|e| CliError::msg(format!("Error: HIBP request failed for {url}: {e}")))?;
+        let resp =
+            client.get(&url).header("Add-Padding", "true").send().await.map_err(|e| CliError::msg(format!("Error: HIBP request failed for {url}: {e}")))?;
 
         let status = resp.status();
         if status.is_success() {
-            let body = resp
-                .text()
-                .await
-                .map_err(|e| CliError::msg(format!("Error: failed reading HIBP response: {e}")))?;
+            let body = resp.text().await.map_err(|e| CliError::msg(format!("Error: failed reading HIBP response: {e}")))?;
             return Ok(parse_hibp_range_response(prefix, &body));
         }
 
         if (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()) && attempt < 2 {
             attempt += 1;
-            let delay_secs = resp
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(u64::from(attempt))
-                .min(5);
+            let delay_secs =
+                resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|s| s.parse::<u64>().ok()).unwrap_or(u64::from(attempt)).min(5);
             tokio::time::sleep(Duration::from_secs(delay_secs)).await;
             continue;
         }
 
-        return Err(CliError::msg(format!(
-            "Error: HIBP endpoint {url} returned HTTP {status}."
-        )));
+        return Err(CliError::msg(format!("Error: HIBP endpoint {url} returned HTTP {status}.")));
     }
 }
 
 /// Checks SHA-1 hashes against a local sorted HIBP SHA-1 dump (`HASH:COUNT` lines) via O(log N)
 /// binary search on disk — works on multi-GB dumps with near-zero RAM.
-pub fn check_hibp_offline(
-    sha1_hashes: &BTreeSet<String>,
-    dump_path: &Path,
-) -> Result<HashMap<String, u64>> {
-    let file = File::open(dump_path).map_err(|e| {
-        CliError::msg(format!(
-            "Error: could not open offline HIBP dump {}: {e}",
-            dump_path.display()
-        ))
-    })?;
+pub fn check_hibp_offline(sha1_hashes: &BTreeSet<String>, dump_path: &Path) -> Result<HashMap<String, u64>> {
+    let file = File::open(dump_path).map_err(|e| CliError::msg(format!("Error: could not open offline HIBP dump {}: {e}", dump_path.display())))?;
     let file_len = file.metadata()?.len();
     if file_len == 0 {
-        return Err(CliError::msg(format!(
-            "Error: offline HIBP dump {} is empty.",
-            dump_path.display()
-        )));
+        return Err(CliError::msg(format!("Error: offline HIBP dump {} is empty.", dump_path.display())));
     }
 
     let mut reader = BufReader::new(file);
@@ -1069,11 +938,7 @@ pub fn check_hibp_offline(
     Ok(matches)
 }
 
-fn binary_search_hibp_file(
-    reader: &mut BufReader<File>,
-    file_len: u64,
-    target_upper: &str,
-) -> Result<Option<u64>> {
+fn binary_search_hibp_file(reader: &mut BufReader<File>, file_len: u64, target_upper: &str) -> Result<Option<u64>> {
     let mut low: u64 = 0;
     let mut high: u64 = file_len;
     let mut line = String::new();
@@ -1106,9 +971,7 @@ fn binary_search_hibp_file(
 
         let trimmed = line.trim();
         let Some((hash_part, count_part)) = trimmed.split_once(':') else {
-            return Err(CliError::msg(
-                "Error: offline HIBP dump has invalid line format (expected 40-char SHA1:COUNT).",
-            ));
+            return Err(CliError::msg("Error: offline HIBP dump has invalid line format (expected 40-char SHA1:COUNT)."));
         };
         let hash_upper = hash_part.trim().to_ascii_uppercase();
         match hash_upper.as_str().cmp(target_upper) {
@@ -1128,12 +991,7 @@ fn binary_search_hibp_file(
     Ok(None)
 }
 
-fn linear_scan_hibp_range(
-    reader: &mut BufReader<File>,
-    low: u64,
-    high: u64,
-    target_upper: &str,
-) -> Result<Option<u64>> {
+fn linear_scan_hibp_range(reader: &mut BufReader<File>, low: u64, high: u64, target_upper: &str) -> Result<Option<u64>> {
     reader.seek(SeekFrom::Start(low))?;
     let mut line = String::new();
     while reader.stream_position()? < high {
@@ -1165,45 +1023,18 @@ mod tests {
 
     #[test]
     fn strength_classifier_handles_common_weak_and_passphrases() {
-        assert_eq!(
-            assess_password_strength("password").strength,
-            PasswordStrength::VeryWeak
-        );
-        assert_eq!(
-            assess_password_strength("Passwort2025!").strength,
-            PasswordStrength::VeryWeak
-        );
-        assert_eq!(
-            assess_password_strength("k8m3p9x2z").strength,
-            PasswordStrength::Weak
-        );
-        assert_eq!(
-            assess_password_strength("12345678").strength,
-            PasswordStrength::VeryWeak
-        );
-        assert_eq!(
-            assess_password_strength("qwerty123").strength,
-            PasswordStrength::VeryWeak
-        );
-        assert_eq!(
-            assess_password_strength("short1!").strength,
-            PasswordStrength::VeryWeak
-        );
+        assert_eq!(assess_password_strength("password").strength, PasswordStrength::VeryWeak);
+        assert_eq!(assess_password_strength("Passwort2025!").strength, PasswordStrength::VeryWeak);
+        assert_eq!(assess_password_strength("k8m3p9x2z").strength, PasswordStrength::Weak);
+        assert_eq!(assess_password_strength("12345678").strength, PasswordStrength::VeryWeak);
+        assert_eq!(assess_password_strength("qwerty123").strength, PasswordStrength::VeryWeak);
+        assert_eq!(assess_password_strength("short1!").strength, PasswordStrength::VeryWeak);
         // Passage default 5-word EFF diceware passphrase must score Strong
-        assert_eq!(
-            assess_password_strength("copper-lantern-velvet-orbit-mango").strength,
-            PasswordStrength::Strong
-        );
+        assert_eq!(assess_password_strength("copper-lantern-velvet-orbit-mango").strength, PasswordStrength::Strong);
         // 4-word EFF passphrase scores Fair
-        assert_eq!(
-            assess_password_strength("copper-lantern-velvet-orbit").strength,
-            PasswordStrength::Fair
-        );
+        assert_eq!(assess_password_strength("copper-lantern-velvet-orbit").strength, PasswordStrength::Fair);
         // 20-char random password scores Strong
-        assert_eq!(
-            assess_password_strength("K9#mP2$vL8@nQ4!xR7%w").strength,
-            PasswordStrength::Strong
-        );
+        assert_eq!(assess_password_strength("K9#mP2$vL8@nQ4!xR7%w").strength, PasswordStrength::Strong);
     }
 
     #[test]
@@ -1228,20 +1059,14 @@ mod tests {
         let h3 = sha1_hex_upper("omega-test-pw");
         let miss = sha1_hex_upper("definitely-not-present-xyz");
 
-        let mut rows = vec![
-            (h1.clone(), 12u64),
-            (h2.clone(), 9_545_824u64),
-            (h3.clone(), 1u64),
-        ];
+        let mut rows = vec![(h1.clone(), 12u64), (h2.clone(), 9_545_824u64), (h3.clone(), 1u64)];
         rows.sort_by(|a, b| a.0.cmp(&b.0));
         for (h, c) in &rows {
             writeln!(f, "{h}:{c}").unwrap();
         }
         f.flush().unwrap();
 
-        let queries: BTreeSet<String> = [h1.clone(), h2.clone(), h3.clone(), miss.clone()]
-            .into_iter()
-            .collect();
+        let queries: BTreeSet<String> = [h1.clone(), h2.clone(), h3.clone(), miss.clone()].into_iter().collect();
         let found = check_hibp_offline(&queries, f.path()).unwrap();
         assert_eq!(found.get(&h1), Some(&12));
         assert_eq!(found.get(&h2), Some(&9_545_824));

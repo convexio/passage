@@ -1,8 +1,8 @@
 //! Binary QR payload and URL encoding/decoding (`https://passage.convexio.de/r#<b64u>`
 //! and `passage://r#<b64u>`).
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::error::{ProtocolError, Result};
@@ -97,23 +97,17 @@ impl QrPayload {
         }
         if let Some(ref relay) = self.relay {
             if relay.is_empty() || relay.len() > MAX_RELAY_URL_LEN {
-                return Err(ProtocolError::InvalidPayload(format!(
-                    "relay URL length must be 1..={MAX_RELAY_URL_LEN}"
-                )));
+                return Err(ProtocolError::InvalidPayload(format!("relay URL length must be 1..={MAX_RELAY_URL_LEN}")));
             }
         }
         if let Some(ref query) = self.query {
             if query.len() > MAX_QUERY_LEN {
-                return Err(ProtocolError::InvalidPayload(format!(
-                    "query exceeds {MAX_QUERY_LEN} bytes"
-                )));
+                return Err(ProtocolError::InvalidPayload(format!("query exceeds {MAX_QUERY_LEN} bytes")));
             }
         }
         if let Some(ref field) = self.field {
             if field.len() > MAX_FIELD_LEN {
-                return Err(ProtocolError::InvalidPayload(format!(
-                    "field exceeds {MAX_FIELD_LEN} bytes"
-                )));
+                return Err(ProtocolError::InvalidPayload(format!("field exceeds {MAX_FIELD_LEN} bytes")));
             }
         }
 
@@ -140,10 +134,7 @@ impl QrPayload {
     /// Decodes a binary QR payload.
     pub fn decode_binary(data: &[u8]) -> Result<Self> {
         if data.len() < FIXED_HEADER_SIZE {
-            return Err(ProtocolError::InvalidPayload(format!(
-                "payload too short: {} < {FIXED_HEADER_SIZE}",
-                data.len()
-            )));
+            return Err(ProtocolError::InvalidPayload(format!("payload too short: {} < {FIXED_HEADER_SIZE}", data.len())));
         }
         let version = data[0];
         if version != PROTOCOL_VERSION {
@@ -159,9 +150,7 @@ impl QrPayload {
         psk.copy_from_slice(&data[50..66]);
         let flags = data[66];
         if (flags & !KNOWN_FLAGS_MASK) != 0 {
-            return Err(ProtocolError::InvalidPayload(format!(
-                "unknown reserved flag bits: 0x{flags:02x}"
-            )));
+            return Err(ProtocolError::InvalidPayload(format!("unknown reserved flag bits: 0x{flags:02x}")));
         }
 
         let mut offset = FIXED_HEADER_SIZE;
@@ -174,34 +163,13 @@ impl QrPayload {
         } else {
             None
         };
-        let query = if (flags & FLAG_HAS_QUERY) != 0 {
-            Some(read_tlv_str(data, &mut offset, MAX_QUERY_LEN, "query")?)
-        } else {
-            None
-        };
-        let field = if (flags & FLAG_HAS_FIELD) != 0 {
-            Some(read_tlv_str(data, &mut offset, MAX_FIELD_LEN, "field")?)
-        } else {
-            None
-        };
+        let query = if (flags & FLAG_HAS_QUERY) != 0 { Some(read_tlv_str(data, &mut offset, MAX_QUERY_LEN, "query")?) } else { None };
+        let field = if (flags & FLAG_HAS_FIELD) != 0 { Some(read_tlv_str(data, &mut offset, MAX_FIELD_LEN, "field")?) } else { None };
         if offset != data.len() {
-            return Err(ProtocolError::InvalidPayload(format!(
-                "unexpected trailing bytes: {}",
-                data.len() - offset
-            )));
+            return Err(ProtocolError::InvalidPayload(format!("unexpected trailing bytes: {}", data.len() - offset)));
         }
 
-        Ok(Self {
-            version,
-            mode,
-            sid,
-            fp,
-            psk,
-            want_otp: (flags & FLAG_WANT_OTP) != 0,
-            relay,
-            query,
-            field,
-        })
+        Ok(Self { version, mode, sid, fp, psk, want_otp: (flags & FLAG_WANT_OTP) != 0, relay, query, field })
     }
 
     /// Formats the QR URL:
@@ -210,11 +178,7 @@ impl QrPayload {
     pub fn to_url(&self) -> Result<String> {
         let bin = self.encode_binary()?;
         let b64 = URL_SAFE_NO_PAD.encode(&bin);
-        let prefix = if self.relay.is_some() {
-            CUSTOM_SCHEME_PREFIX
-        } else {
-            UNIVERSAL_LINK_PREFIX
-        };
+        let prefix = if self.relay.is_some() { CUSTOM_SCHEME_PREFIX } else { UNIVERSAL_LINK_PREFIX };
         Ok(format!("{prefix}{b64}"))
     }
 
@@ -224,17 +188,11 @@ impl QrPayload {
         let fragment = trimmed
             .strip_prefix(UNIVERSAL_LINK_PREFIX)
             .or_else(|| trimmed.strip_prefix(CUSTOM_SCHEME_PREFIX))
-            .ok_or_else(|| {
-                ProtocolError::InvalidUrl(
-                    "URL must start with https://passage.convexio.de/r# or passage://r#".into(),
-                )
-            })?;
+            .ok_or_else(|| ProtocolError::InvalidUrl("URL must start with https://passage.convexio.de/r# or passage://r#".into()))?;
         if fragment.is_empty() {
             return Err(ProtocolError::InvalidUrl("empty URL fragment".into()));
         }
-        let bin = URL_SAFE_NO_PAD
-            .decode(fragment)
-            .map_err(|e| ProtocolError::InvalidUrl(format!("invalid base64url fragment: {e}")))?;
+        let bin = URL_SAFE_NO_PAD.decode(fragment).map_err(|e| ProtocolError::InvalidUrl(format!("invalid base64url fragment: {e}")))?;
         Self::decode_binary(&bin)
     }
 
@@ -257,25 +215,17 @@ fn write_tlv_str(out: &mut Vec<u8>, s: &str) {
 
 fn read_tlv_str(data: &[u8], offset: &mut usize, max_len: usize, name: &str) -> Result<String> {
     if *offset + 2 > data.len() {
-        return Err(ProtocolError::InvalidPayload(format!(
-            "truncated {name} length"
-        )));
+        return Err(ProtocolError::InvalidPayload(format!("truncated {name} length")));
     }
     let len = u16::from_be_bytes([data[*offset], data[*offset + 1]]) as usize;
     *offset += 2;
     if len > max_len {
-        return Err(ProtocolError::InvalidPayload(format!(
-            "{name} length {len} exceeds maximum {max_len}"
-        )));
+        return Err(ProtocolError::InvalidPayload(format!("{name} length {len} exceeds maximum {max_len}")));
     }
     if *offset + len > data.len() {
-        return Err(ProtocolError::InvalidPayload(format!(
-            "truncated {name} value"
-        )));
+        return Err(ProtocolError::InvalidPayload(format!("truncated {name} value")));
     }
-    let s = std::str::from_utf8(&data[*offset..*offset + len])
-        .map_err(|_| ProtocolError::InvalidPayload(format!("{name} is not valid UTF-8")))?
-        .to_string();
+    let s = std::str::from_utf8(&data[*offset..*offset + len]).map_err(|_| ProtocolError::InvalidPayload(format!("{name} is not valid UTF-8")))?.to_string();
     *offset += len;
     Ok(s)
 }

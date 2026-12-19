@@ -4,8 +4,8 @@ import "https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/
 
 local cli_cargo_fmt = (ci_steps.cargo_fmt) {
   glob = List("cli/crates/**/*.rs", "cli/src/**/*.rs")
-  check = "rustfmt --edition 2021 --check {{files}}"
-  fix = "rustfmt --edition 2021 {{files}}"
+  check = "rustfmt --config-path cli/rustfmt.toml --check {{files}}"
+  fix = "rustfmt --config-path cli/rustfmt.toml {{files}}"
 }
 
 local cli_cargo_deny = (ci_steps.cargo_deny) {

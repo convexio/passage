@@ -456,11 +456,7 @@ pub struct AuditArgs {
     pub breach: bool,
 
     /// Custom HIBP-compatible range API base URL (implies --breach)
-    #[arg(
-        long = "hibp-url",
-        env = "PASSAGE_HIBP_URL",
-        conflicts_with = "offline"
-    )]
+    #[arg(long = "hibp-url", env = "PASSAGE_HIBP_URL", conflicts_with = "offline")]
     pub hibp_url: Option<String>,
 
     /// Check passwords locally against a sorted HIBP SHA-1 dump file (zero network)

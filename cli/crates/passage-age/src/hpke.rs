@@ -5,8 +5,8 @@
 //! and `passage-protocol` (X-Wing + HPKE Mode PSK).
 
 use chacha20poly1305::{
-    aead::{Aead, KeyInit, Payload},
     ChaCha20Poly1305, Nonce,
+    aead::{Aead, KeyInit, Payload},
 };
 use hkdf::Hkdf;
 use sha2::Sha256;
@@ -39,36 +39,14 @@ impl HpkeContext {
 
     /// Derives an HPKE Mode PSK (`0x02`, RFC 9180 §5.1.2) context.
     /// Returns an error if `psk` or `psk_id` is empty (RFC 9180 §5.1.2 VerifyPSKInputs).
-    pub fn key_schedule_psk(
-        kem_id: u16,
-        shared_secret: &[u8],
-        info: &[u8],
-        psk: &[u8],
-        psk_id: &[u8],
-    ) -> Result<Self> {
+    pub fn key_schedule_psk(kem_id: u16, shared_secret: &[u8], info: &[u8], psk: &[u8], psk_id: &[u8]) -> Result<Self> {
         if psk.is_empty() || psk_id.is_empty() {
-            return Err(AgeError::InvalidEncoding(
-                "HPKE PSK mode requires non-empty psk and psk_id".into(),
-            ));
+            return Err(AgeError::InvalidEncoding("HPKE PSK mode requires non-empty psk and psk_id".into()));
         }
-        Ok(Self::key_schedule_inner(
-            kem_id,
-            MODE_PSK,
-            shared_secret,
-            info,
-            psk,
-            psk_id,
-        ))
+        Ok(Self::key_schedule_inner(kem_id, MODE_PSK, shared_secret, info, psk, psk_id))
     }
 
-    fn key_schedule_inner(
-        kem_id: u16,
-        mode: u8,
-        shared_secret: &[u8],
-        info: &[u8],
-        psk: &[u8],
-        psk_id: &[u8],
-    ) -> Self {
+    fn key_schedule_inner(kem_id: u16, mode: u8, shared_secret: &[u8], info: &[u8], psk: &[u8], psk_id: &[u8]) -> Self {
         let mut suite = [0u8; 10];
         suite[..4].copy_from_slice(b"HPKE");
         suite[4..6].copy_from_slice(&kem_id.to_be_bytes());
@@ -99,30 +77,14 @@ impl HpkeContext {
     pub fn seal(&self, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
         let cipher = ChaCha20Poly1305::new((&self.key).into());
         let nonce = Nonce::from_slice(&self.nonce);
-        cipher
-            .encrypt(
-                nonce,
-                Payload {
-                    msg: plaintext,
-                    aad,
-                },
-            )
-            .map_err(|_| AgeError::InvalidEncoding("HPKE seal failed".into()))
+        cipher.encrypt(nonce, Payload { msg: plaintext, aad }).map_err(|_| AgeError::InvalidEncoding("HPKE seal failed".into()))
     }
 
     /// Opens `ciphertext` with `aad` at sequence number 0.
     pub fn open(&self, aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>> {
         let cipher = ChaCha20Poly1305::new((&self.key).into());
         let nonce = Nonce::from_slice(&self.nonce);
-        cipher
-            .decrypt(
-                nonce,
-                Payload {
-                    msg: ciphertext,
-                    aad,
-                },
-            )
-            .map_err(|_| AgeError::IncorrectIdentity)
+        cipher.decrypt(nonce, Payload { msg: ciphertext, aad }).map_err(|_| AgeError::IncorrectIdentity)
     }
 }
 
@@ -133,23 +95,14 @@ pub fn labeled_extract(suite_id: &[u8], salt: &[u8], label: &[u8], ikm: &[u8]) -
     labeled_ikm.extend_from_slice(label);
     labeled_ikm.extend_from_slice(ikm);
 
-    let (prk, _) = Hkdf::<Sha256>::extract(
-        if salt.is_empty() { None } else { Some(salt) },
-        &labeled_ikm,
-    );
+    let (prk, _) = Hkdf::<Sha256>::extract(if salt.is_empty() { None } else { Some(salt) }, &labeled_ikm);
     labeled_ikm.zeroize();
     let mut out = [0u8; 32];
     out.copy_from_slice(&prk);
     out
 }
 
-pub fn labeled_expand(
-    suite_id: &[u8],
-    prk: &[u8; 32],
-    label: &[u8],
-    info: &[u8],
-    length: usize,
-) -> Vec<u8> {
+pub fn labeled_expand(suite_id: &[u8], prk: &[u8; 32], label: &[u8], info: &[u8], length: usize) -> Vec<u8> {
     let mut labeled_info = Vec::with_capacity(2 + 7 + suite_id.len() + label.len() + info.len());
     labeled_info.extend_from_slice(&(length as u16).to_be_bytes());
     labeled_info.extend_from_slice(b"HPKE-v1");
@@ -159,7 +112,6 @@ pub fn labeled_expand(
 
     let hk = Hkdf::<Sha256>::from_prk(prk).expect("32-byte PRK is valid for HKDF-SHA256");
     let mut out = vec![0u8; length];
-    hk.expand(&labeled_info, &mut out)
-        .expect("valid HKDF-SHA256 expand length");
+    hk.expand(&labeled_info, &mut out).expect("valid HKDF-SHA256 expand length");
     out
 }

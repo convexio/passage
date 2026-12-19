@@ -6,10 +6,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use flate2::read::ZlibDecoder;
-use passage_age::{
-    armor, decrypt_streaming, payload, AgeError, AgeIdentity, Header, HybridIdentity,
-    ScryptIdentity, X25519Identity,
-};
+use passage_age::{AgeError, AgeIdentity, Header, HybridIdentity, ScryptIdentity, X25519Identity, armor, decrypt_streaming, payload};
 use sha2::{Digest, Sha256};
 
 struct Vector {
@@ -25,15 +22,11 @@ struct Vector {
 
 fn hex_decode(s: &str) -> Vec<u8> {
     assert_eq!(s.len() % 2, 0);
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-        .collect()
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
 
 fn load_vectors() -> Vec<Vector> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../PassageKit/Tests/AgeCryptoTests/testkit");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../PassageKit/Tests/AgeCryptoTests/testkit");
     let mut entries: Vec<_> = fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("failed to read testkit dir {}: {e}", dir.display()))
         .map(|e| e.unwrap())
@@ -65,10 +58,7 @@ fn parse_vector(name: String, contents: &[u8]) -> Vector {
     let mut compressed = false;
 
     loop {
-        let nl = contents[pos..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .unwrap_or_else(|| panic!("{name}: missing newline in metadata header"));
+        let nl = contents[pos..].iter().position(|&b| b == b'\n').unwrap_or_else(|| panic!("{name}: missing newline in metadata header"));
         let line = std::str::from_utf8(&contents[pos..pos + nl]).unwrap();
         pos += nl + 1;
         if line.is_empty() {
@@ -99,16 +89,7 @@ fn parse_vector(name: String, contents: &[u8]) -> Vector {
         file = out;
     }
 
-    Vector {
-        name,
-        expect,
-        payload_hash,
-        file_key,
-        identities,
-        passphrases,
-        armored,
-        file,
-    }
+    Vector { name, expect, payload_hash, file_key, identities, passphrases, armored, file }
 }
 
 fn build_identities(v: &Vector) -> Vec<Box<dyn AgeIdentity>> {
@@ -155,20 +136,11 @@ fn all_147_cctv_test_vectors() {
             Err(AgeError::Payload(_)) => "payload failure",
             Err(_) => "header failure",
         };
-        assert_eq!(
-            outcome, v.expect,
-            "vector {}: expected '{}', got '{}' ({:?})",
-            v.name, v.expect, outcome, res
-        );
+        assert_eq!(outcome, v.expect, "vector {}: expected '{}', got '{}' ({:?})", v.name, v.expect, outcome, res);
 
         if (outcome == "success" || outcome == "payload failure") && v.payload_hash.is_some() {
             let actual_hash = Sha256::digest(&out);
-            assert_eq!(
-                actual_hash.as_slice(),
-                v.payload_hash.as_deref().unwrap(),
-                "vector {}: payload hash mismatch",
-                v.name
-            );
+            assert_eq!(actual_hash.as_slice(), v.payload_hash.as_deref().unwrap(), "vector {}: payload hash mismatch", v.name);
         }
     }
 }
@@ -176,12 +148,8 @@ fn all_147_cctv_test_vectors() {
 #[test]
 fn cctv_header_and_stream_round_trips() {
     let vectors = load_vectors();
-    for v in vectors
-        .iter()
-        .filter(|v| !v.armored && v.expect != "header failure")
-    {
-        let (header, offset) = Header::parse(&v.file)
-            .unwrap_or_else(|e| panic!("vector {}: header parse failed: {e}", v.name));
+    for v in vectors.iter().filter(|v| !v.armored && v.expect != "header failure") {
+        let (header, offset) = Header::parse(&v.file).unwrap_or_else(|e| panic!("vector {}: header parse failed: {e}", v.name));
         let mut rebuilt = header.encoded();
         rebuilt.extend_from_slice(&v.file[offset..]);
         assert_eq!(rebuilt, v.file, "vector {}: header round-trip mismatch", v.name);
@@ -193,12 +161,7 @@ fn cctv_header_and_stream_round_trips() {
                 let key = payload::payload_key(fk, nonce);
                 let mut pt = Vec::new();
                 payload::decrypt(&payload_bytes[16..], &key, |c| pt.extend_from_slice(c)).unwrap();
-                assert_eq!(
-                    payload::encrypt(&pt, &key),
-                    &payload_bytes[16..],
-                    "vector {}: STREAM round-trip mismatch",
-                    v.name
-                );
+                assert_eq!(payload::encrypt(&pt, &key), &payload_bytes[16..], "vector {}: STREAM round-trip mismatch", v.name);
             }
         }
     }
@@ -207,21 +170,10 @@ fn cctv_header_and_stream_round_trips() {
 #[test]
 fn cctv_armor_round_trips() {
     let vectors = load_vectors();
-    for v in vectors
-        .iter()
-        .filter(|v| v.armored && v.expect != "armor failure")
-    {
+    for v in vectors.iter().filter(|v| v.armored && v.expect != "armor failure") {
         let payload_bytes = armor::decode(&v.file).unwrap();
-        let normalized = String::from_utf8_lossy(&v.file)
-            .replace("\r\n", "\n")
-            .trim()
-            .to_string()
-            + "\n";
+        let normalized = String::from_utf8_lossy(&v.file).replace("\r\n", "\n").trim().to_string() + "\n";
         let reencoded = String::from_utf8(armor::encode(&payload_bytes)).unwrap();
-        assert_eq!(
-            reencoded, normalized,
-            "vector {}: armor round-trip mismatch",
-            v.name
-        );
+        assert_eq!(reencoded, normalized, "vector {}: armor round-trip mismatch", v.name);
     }
 }

@@ -3,20 +3,18 @@ use std::fs;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
-use passage_age::{check_recipients_compatibility, parse_recipients_file, AgeRecipient};
+use passage_age::{AgeRecipient, check_recipients_compatibility, parse_recipients_file};
 use rayon::prelude::*;
 use walkdir::WalkDir;
 use zeroize::Zeroize;
 
 use crate::audit::{
-    check_hibp_offline, check_hibp_online, parse_entry_metadata, run_local_audit, sha1_hex_upper,
-    AuditFinding, AuditReport, EntryMetadata, FindingKind, Severity, DEFAULT_HIBP_URL,
+    AuditFinding, AuditReport, DEFAULT_HIBP_URL, EntryMetadata, FindingKind, Severity, check_hibp_offline, check_hibp_online, parse_entry_metadata,
+    run_local_audit, sha1_hex_upper,
 };
 use crate::cli::AuditArgs;
-use crate::config::{check_sneaky_path, use_color, CliError, Config, Result};
-use crate::crypto::{
-    decrypt_file_with, find_recipients_file, has_plugin_identity, load_identities,
-};
+use crate::config::{CliError, Config, Result, check_sneaky_path, use_color};
+use crate::crypto::{decrypt_file_with, find_recipients_file, has_plugin_identity, load_identities};
 
 pub fn cmd_audit(config: &Config, args: AuditArgs) -> Result<()> {
     if !config.store_dir.is_dir() {
@@ -28,30 +26,16 @@ pub fn cmd_audit(config: &Config, args: AuditArgs) -> Result<()> {
 
     let (files, scope_dir) = resolve_audit_targets(config, sub)?;
 
-    let identities = if config.age_bin.is_none() {
-        Some(load_identities(config)?)
-    } else {
-        None
-    };
+    let identities = if config.age_bin.is_none() { Some(load_identities(config)?) } else { None };
 
-    let sequential = identities
-        .as_deref()
-        .map(has_plugin_identity)
-        .unwrap_or(false);
+    let sequential = identities.as_deref().map(has_plugin_identity).unwrap_or(false);
 
     if sequential && files.len() > 10 && !args.json {
-        eprintln!(
-            "Note: store uses a hardware/plugin identity; auditing {} entries sequentially.",
-            files.len()
-        );
+        eprintln!("Note: store uses a hardware/plugin identity; auditing {} entries sequentially.", files.len());
     }
 
     let decrypt_one = |path: &PathBuf| -> std::result::Result<EntryMetadata, String> {
-        let rel = path
-            .strip_prefix(&config.store_dir)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
+        let rel = path.strip_prefix(&config.store_dir).unwrap_or(path).to_string_lossy().replace('\\', "/");
         let entry_path = rel.strip_suffix(".age").unwrap_or(&rel).to_string();
 
         match decrypt_file_with(config, path, identities.as_deref()) {
@@ -65,11 +49,8 @@ pub fn cmd_audit(config: &Config, args: AuditArgs) -> Result<()> {
         }
     };
 
-    let results: Vec<std::result::Result<EntryMetadata, String>> = if sequential {
-        files.iter().map(decrypt_one).collect()
-    } else {
-        files.par_iter().map(decrypt_one).collect()
-    };
+    let results: Vec<std::result::Result<EntryMetadata, String>> =
+        if sequential { files.iter().map(decrypt_one).collect() } else { files.par_iter().map(decrypt_one).collect() };
 
     let mut entries = Vec::with_capacity(results.len());
     let mut unreadable = Vec::new();
@@ -89,27 +70,17 @@ pub fn cmd_audit(config: &Config, args: AuditArgs) -> Result<()> {
     } else if args.breach || args.hibp_url.is_some() {
         let base_url = args.hibp_url.as_deref().unwrap_or(DEFAULT_HIBP_URL);
         let sha1_set = collect_password_sha1s(&entries);
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let counts = rt.block_on(check_hibp_online(&sha1_set, base_url))?;
         (counts, format!("hibp:{base_url}"))
     } else {
         (HashMap::new(), "off".to_string())
     };
 
-    let report = run_local_audit(
-        &entries,
-        &unreadable,
-        recipient_findings,
-        &breach_counts,
-        &breach_mode,
-        args.skip_2fa,
-    );
+    let report = run_local_audit(&entries, &unreadable, recipient_findings, &breach_counts, &breach_mode, args.skip_2fa);
 
     if args.json {
-        let json = serde_json::to_string_pretty(&report)
-            .map_err(|e| CliError::msg(format!("Error: failed to serialize report: {e}")))?;
+        let json = serde_json::to_string_pretty(&report).map_err(|e| CliError::msg(format!("Error: failed to serialize report: {e}")))?;
         println!("{json}");
     } else {
         print_human_report(&report, use_color(io::stdout().is_terminal()));
@@ -117,10 +88,7 @@ pub fn cmd_audit(config: &Config, args: AuditArgs) -> Result<()> {
 
     if let Some(threshold) = args.fail_on {
         if report.has_at_least(threshold.into()) {
-            return Err(CliError::msg(format!(
-                "Audit failed: findings at or above '{}' severity.",
-                Severity::from(threshold).as_str()
-            )));
+            return Err(CliError::msg(format!("Audit failed: findings at or above '{}' severity.", Severity::from(threshold).as_str())));
         }
     }
 
@@ -135,10 +103,7 @@ fn resolve_audit_targets(config: &Config, sub: &str) -> Result<(Vec<PathBuf>, Pa
 
     let single_file = config.entry_file(sub);
     if single_file.is_file() {
-        let dir = single_file
-            .parent()
-            .unwrap_or(&config.store_dir)
-            .to_path_buf();
+        let dir = single_file.parent().unwrap_or(&config.store_dir).to_path_buf();
         return Ok((vec![single_file], dir));
     }
 
@@ -148,9 +113,7 @@ fn resolve_audit_targets(config: &Config, sub: &str) -> Result<(Vec<PathBuf>, Pa
         return Ok((files, target_dir));
     }
 
-    Err(CliError::msg(format!(
-        "Error: {sub} is not in the password store."
-    )))
+    Err(CliError::msg(format!("Error: {sub} is not in the password store.")))
 }
 
 fn collect_age_files(root: &Path) -> Vec<PathBuf> {
@@ -162,13 +125,7 @@ fn collect_age_files(root: &Path) -> Vec<PathBuf> {
     }) {
         let Ok(entry) = entry else { continue };
         let path = entry.path();
-        if entry.file_type().is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("age"))
-                .unwrap_or(false)
-        {
+        if entry.file_type().is_file() && path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("age")).unwrap_or(false) {
             out.push(path.to_path_buf());
         }
     }
@@ -177,20 +134,14 @@ fn collect_age_files(root: &Path) -> Vec<PathBuf> {
 }
 
 fn collect_password_sha1s(entries: &[EntryMetadata]) -> BTreeSet<String> {
-    entries
-        .iter()
-        .filter_map(|e| e.password.as_deref())
-        .map(sha1_hex_upper)
-        .collect()
+    entries.iter().filter_map(|e| e.password.as_deref()).map(sha1_hex_upper).collect()
 }
 
 fn audit_recipients(config: &Config, scope_dir: &Path) -> Vec<AuditFinding> {
     let mut recipient_files: BTreeSet<PathBuf> = BTreeSet::new();
 
     // Include governing `.age-recipients` inherited by `scope_dir`.
-    let rel_scope = scope_dir
-        .strip_prefix(&config.store_dir)
-        .unwrap_or(Path::new(""));
+    let rel_scope = scope_dir.strip_prefix(&config.store_dir).unwrap_or(Path::new(""));
     if let Some(inherited) = find_recipients_file(&config.store_dir, rel_scope) {
         recipient_files.insert(inherited);
     }
@@ -214,11 +165,7 @@ fn audit_recipients(config: &Config, scope_dir: &Path) -> Vec<AuditFinding> {
             .and_then(|p| p.strip_prefix(&config.store_dir).ok())
             .map(|p| {
                 let s = p.to_string_lossy().replace('\\', "/");
-                if s.is_empty() {
-                    ".".to_string()
-                } else {
-                    s
-                }
+                if s.is_empty() { ".".to_string() } else { s }
             })
             .unwrap_or_else(|| ".".to_string());
 
@@ -269,8 +216,7 @@ fn audit_recipients(config: &Config, scope_dir: &Path) -> Vec<AuditFinding> {
                 severity: Severity::Medium,
                 kind: FindingKind::SingleRecipient,
                 target: folder,
-                message: "Folder has only 1 recipient in .age-recipients (add a recovery key)."
-                    .to_string(),
+                message: "Folder has only 1 recipient in .age-recipients (add a recovery key).".to_string(),
                 breach_count: None,
                 related_entries: Vec::new(),
             });
@@ -284,12 +230,7 @@ fn print_human_report(report: &AuditReport, color: bool) {
     let s = &report.summary;
     println!(
         "Passage Audit — {} entries scanned ({} passwords, {} passkeys, {} OTP-only, {} unreadable; breach check: {})",
-        s.entries_scanned,
-        s.passwords_audited,
-        s.passkeys_skipped,
-        s.otp_only_skipped,
-        s.unreadable_entries,
-        s.breach_check_mode
+        s.entries_scanned, s.passwords_audited, s.passkeys_skipped, s.otp_only_skipped, s.unreadable_entries, s.breach_check_mode
     );
 
     if report.findings.is_empty() {
@@ -311,10 +252,7 @@ fn print_human_report(report: &AuditReport, color: bool) {
     }
 
     println!();
-    println!(
-        "Summary: {} critical, {} high, {} medium, {} low, {} info",
-        s.critical, s.high, s.medium, s.low, s.info
-    );
+    println!("Summary: {} critical, {} high, {} medium, {} low, {} info", s.critical, s.high, s.medium, s.low, s.info);
     if s.breach_check_mode == "off" {
         println!("Tip: re-run with --breach (or --offline <hibp-sha1.txt>) to check for leaked passwords.");
     }

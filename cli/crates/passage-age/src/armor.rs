@@ -1,6 +1,6 @@
 use crate::base64_strict;
 use crate::error::{AgeError, Result};
-use crate::header::{LineReader, BYTES_PER_LINE, COLUMNS_PER_LINE};
+use crate::header::{BYTES_PER_LINE, COLUMNS_PER_LINE, LineReader};
 
 pub const HEADER_LINE: &str = "-----BEGIN AGE ENCRYPTED FILE-----";
 pub const FOOTER_LINE: &str = "-----END AGE ENCRYPTED FILE-----";
@@ -13,9 +13,7 @@ fn is_armor_whitespace(b: u8) -> bool {
 /// Encodes binary age data into strict PEM ASCII armor.
 pub fn encode(data: &[u8]) -> Vec<u8> {
     let b64 = base64_strict::encode_padded(data);
-    let mut out = String::with_capacity(
-        HEADER_LINE.len() + FOOTER_LINE.len() + b64.len() + b64.len() / COLUMNS_PER_LINE + 4,
-    );
+    let mut out = String::with_capacity(HEADER_LINE.len() + FOOTER_LINE.len() + b64.len() + b64.len() / COLUMNS_PER_LINE + 4);
     out.push_str(HEADER_LINE);
     out.push('\n');
     let mut i = 0;
@@ -34,10 +32,7 @@ pub fn encode(data: &[u8]) -> Vec<u8> {
 pub fn is_armored(data: &[u8]) -> bool {
     let prefix_len = data.len().min(MAX_WHITESPACE + HEADER_LINE.len());
     let prefix = &data[..prefix_len];
-    let start = prefix
-        .iter()
-        .position(|&b| !is_armor_whitespace(b))
-        .unwrap_or(prefix.len());
+    let start = prefix.iter().position(|&b| !is_armor_whitespace(b)).unwrap_or(prefix.len());
     prefix[start..].starts_with(HEADER_LINE.as_bytes())
 }
 
@@ -99,8 +94,7 @@ pub fn decode(data: &[u8]) -> Result<Vec<u8>> {
         if line.len() > COLUMNS_PER_LINE {
             return Err(AgeError::Armor("column limit exceeded".into()));
         }
-        let chunk = base64_strict::decode_padded(&line)
-            .ok_or_else(|| AgeError::Armor("invalid base64".into()))?;
+        let chunk = base64_strict::decode_padded(&line).ok_or_else(|| AgeError::Armor("invalid base64".into()))?;
         let chunk_len = chunk.len();
         out.extend_from_slice(&chunk);
         if chunk_len < BYTES_PER_LINE {

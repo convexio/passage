@@ -5,31 +5,27 @@ pub mod error;
 pub mod qr;
 pub mod types;
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chacha20poly1305::{
-    aead::{Aead, KeyInit, Payload},
     ChaCha20Poly1305, Nonce,
+    aead::{Aead, KeyInit, Payload},
 };
 use hkdf::Hkdf;
 use passage_age::xwing;
-use rand::rngs::OsRng;
 use rand::RngCore;
-use serde::{de::DeserializeOwned, Serialize};
+use rand::rngs::OsRng;
+use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 pub use error::{ProtocolError, Result};
 pub use qr::{
-    Mode, QrPayload, CUSTOM_SCHEME_PREFIX, DEFAULT_RELAY_URL, FIXED_HEADER_SIZE, FLAG_HAS_FIELD,
-    FLAG_HAS_QUERY, FLAG_HAS_RELAY, FLAG_WANT_OTP, MAX_FIELD_LEN, MAX_QUERY_LEN, MAX_RELAY_URL_LEN,
-    PROTOCOL_VERSION, UNIVERSAL_LINK_PREFIX,
+    CUSTOM_SCHEME_PREFIX, DEFAULT_RELAY_URL, FIXED_HEADER_SIZE, FLAG_HAS_FIELD, FLAG_HAS_QUERY, FLAG_HAS_RELAY, FLAG_WANT_OTP, MAX_FIELD_LEN, MAX_QUERY_LEN,
+    MAX_RELAY_URL_LEN, Mode, PROTOCOL_VERSION, QrPayload, UNIVERSAL_LINK_PREFIX,
 };
-pub use types::{
-    AskReply, CliMeta, PairAction, PairReply, SessionCreateRequest, SessionGetResponse,
-    SessionReplyGet, SessionReplyPost,
-};
+pub use types::{AskReply, CliMeta, PairAction, PairReply, SessionCreateRequest, SessionGetResponse, SessionReplyGet, SessionReplyPost};
 
 pub const PSK_ID: &[u8] = b"passage-remote-v1";
 const REPLY_INFO_PREFIX: &[u8] = b"passage-remote-v1-reply";
@@ -96,37 +92,16 @@ impl CliSession {
         let fp = public_key_fingerprint(secret_key.public_key().as_bytes());
 
         // Only embed relay in QR when it differs from the default relay URL.
-        let relay = options
-            .relay
-            .map(|r| r.trim_end_matches('/').to_string())
-            .filter(|r| r != DEFAULT_RELAY_URL);
+        let relay = options.relay.map(|r| r.trim_end_matches('/').to_string()).filter(|r| r != DEFAULT_RELAY_URL);
 
-        let qr = QrPayload {
-            version: PROTOCOL_VERSION,
-            mode,
-            sid,
-            fp,
-            psk,
-            want_otp: options.want_otp,
-            relay,
-            query: options.query,
-            field: options.field,
-        };
+        let qr = QrPayload { version: PROTOCOL_VERSION, mode, sid, fp, psk, want_otp: options.want_otp, relay, query: options.query, field: options.field };
 
         let wtok = derive_write_token(&psk, &sid);
         let wtok_hash = sha256_32(&wtok);
         let rtok_hash = sha256_32(&rtok);
         let sas = compute_sas(&sid, &fp, &psk);
 
-        Self {
-            secret_key,
-            qr,
-            wtok,
-            wtok_hash,
-            rtok,
-            rtok_hash,
-            sas,
-        }
+        Self { secret_key, qr, wtok, wtok_hash, rtok, rtok_hash, sas }
     }
 
     pub fn pk_cli(&self) -> &[u8; xwing::PUBLIC_KEY_SIZE] {
@@ -204,11 +179,7 @@ pub fn public_key_fingerprint(pk_cli: &[u8]) -> [u8; 32] {
 /// Verifies `SHA256(pk_cli) == expected_fp` in constant time.
 pub fn verify_public_key_fingerprint(pk_cli: &[u8], expected_fp: &[u8; 32]) -> Result<()> {
     let actual = public_key_fingerprint(pk_cli);
-    if bool::from(actual.ct_eq(expected_fp)) {
-        Ok(())
-    } else {
-        Err(ProtocolError::FingerprintMismatch)
-    }
+    if bool::from(actual.ct_eq(expected_fp)) { Ok(()) } else { Err(ProtocolError::FingerprintMismatch) }
 }
 
 /// Derives `wtok = HKDF-SHA256(ikm: psk, salt: sid, info: "passage-remote-v1-write-token")[0..32]`.
@@ -266,15 +237,7 @@ pub fn encrypt_cli_meta_bytes(qr: &QrPayload, plaintext: &[u8]) -> Result<Vec<u8
     let aad = qr.aad();
     let cipher = ChaCha20Poly1305::new((&key).into());
     let nonce = Nonce::from_slice(&nonce_bytes);
-    let res = cipher
-        .encrypt(
-            nonce,
-            Payload {
-                msg: plaintext,
-                aad: &aad,
-            },
-        )
-        .map_err(|_| ProtocolError::Crypto("cli_meta AEAD encryption failed".into()));
+    let res = cipher.encrypt(nonce, Payload { msg: plaintext, aad: &aad }).map_err(|_| ProtocolError::Crypto("cli_meta AEAD encryption failed".into()));
     key.zeroize();
     nonce_bytes.zeroize();
     res
@@ -286,15 +249,7 @@ pub fn decrypt_cli_meta_bytes(qr: &QrPayload, ciphertext: &[u8]) -> Result<Vec<u
     let aad = qr.aad();
     let cipher = ChaCha20Poly1305::new((&key).into());
     let nonce = Nonce::from_slice(&nonce_bytes);
-    let res = cipher
-        .decrypt(
-            nonce,
-            Payload {
-                msg: ciphertext,
-                aad: &aad,
-            },
-        )
-        .map_err(|_| ProtocolError::Crypto("cli_meta AEAD decryption failed".into()));
+    let res = cipher.decrypt(nonce, Payload { msg: ciphertext, aad: &aad }).map_err(|_| ProtocolError::Crypto("cli_meta AEAD decryption failed".into()));
     key.zeroize();
     nonce_bytes.zeroize();
     res
@@ -325,12 +280,10 @@ fn reply_info(sid: &[u8; 16], fp: &[u8; 32]) -> Vec<u8> {
 /// Returns wire blob `enc[1120] || ciphertext`.
 pub fn seal_reply_bytes(pk_cli_bytes: &[u8], qr: &QrPayload, plaintext: &[u8]) -> Result<Vec<u8>> {
     verify_public_key_fingerprint(pk_cli_bytes, &qr.fp)?;
-    let pk_cli = xwing::PublicKey::from_bytes(pk_cli_bytes)
-        .map_err(|e| ProtocolError::Crypto(e.to_string()))?;
+    let pk_cli = xwing::PublicKey::from_bytes(pk_cli_bytes).map_err(|e| ProtocolError::Crypto(e.to_string()))?;
     let info = reply_info(&qr.sid, &qr.fp);
     let aad = qr.aad();
-    let (enc, ct) = xwing::hpke_seal_psk(&pk_cli, &info, &qr.psk, PSK_ID, &aad, plaintext)
-        .map_err(|e| ProtocolError::Crypto(e.to_string()))?;
+    let (enc, ct) = xwing::hpke_seal_psk(&pk_cli, &info, &qr.psk, PSK_ID, &aad, plaintext).map_err(|e| ProtocolError::Crypto(e.to_string()))?;
 
     let mut wire = Vec::with_capacity(xwing::ENCAPSULATED_KEY_SIZE + ct.len());
     wire.extend_from_slice(&enc);
@@ -339,20 +292,13 @@ pub fn seal_reply_bytes(pk_cli_bytes: &[u8], qr: &QrPayload, plaintext: &[u8]) -
 }
 
 /// Deterministic reply sealing using explicit 64-byte X-Wing `eseed` (for cross-language test vectors).
-pub fn seal_reply_bytes_deterministic(
-    pk_cli_bytes: &[u8],
-    eseed: &[u8; 64],
-    qr: &QrPayload,
-    plaintext: &[u8],
-) -> Result<Vec<u8>> {
+pub fn seal_reply_bytes_deterministic(pk_cli_bytes: &[u8], eseed: &[u8; 64], qr: &QrPayload, plaintext: &[u8]) -> Result<Vec<u8>> {
     verify_public_key_fingerprint(pk_cli_bytes, &qr.fp)?;
-    let pk_cli = xwing::PublicKey::from_bytes(pk_cli_bytes)
-        .map_err(|e| ProtocolError::Crypto(e.to_string()))?;
+    let pk_cli = xwing::PublicKey::from_bytes(pk_cli_bytes).map_err(|e| ProtocolError::Crypto(e.to_string()))?;
     let info = reply_info(&qr.sid, &qr.fp);
     let aad = qr.aad();
     let (enc, ct) =
-        xwing::hpke_seal_psk_deterministic(&pk_cli, eseed, &info, &qr.psk, PSK_ID, &aad, plaintext)
-            .map_err(|e| ProtocolError::Crypto(e.to_string()))?;
+        xwing::hpke_seal_psk_deterministic(&pk_cli, eseed, &info, &qr.psk, PSK_ID, &aad, plaintext).map_err(|e| ProtocolError::Crypto(e.to_string()))?;
 
     let mut wire = Vec::with_capacity(xwing::ENCAPSULATED_KEY_SIZE + ct.len());
     wire.extend_from_slice(&enc);
@@ -361,22 +307,14 @@ pub fn seal_reply_bytes_deterministic(
 }
 
 /// Seals a typed JSON reply (`AskReply` or `PairReply`) into the HPKE Mode PSK wire blob.
-pub fn seal_reply_json<T: Serialize>(
-    pk_cli_bytes: &[u8],
-    qr: &QrPayload,
-    reply: &T,
-) -> Result<Vec<u8>> {
+pub fn seal_reply_json<T: Serialize>(pk_cli_bytes: &[u8], qr: &QrPayload, reply: &T) -> Result<Vec<u8>> {
     let json = serde_json::to_vec(reply)?;
     seal_reply_bytes(pk_cli_bytes, qr, &json)
 }
 
 /// Opens a reply wire blob (`enc[1120] || ciphertext`) using the CLI's ephemeral X-Wing secret key
 /// and the QR session parameters.
-pub fn open_reply_bytes(
-    sk_cli: &xwing::SecretKey,
-    qr: &QrPayload,
-    wire_blob: &[u8],
-) -> Result<Vec<u8>> {
+pub fn open_reply_bytes(sk_cli: &xwing::SecretKey, qr: &QrPayload, wire_blob: &[u8]) -> Result<Vec<u8>> {
     if wire_blob.len() < xwing::ENCAPSULATED_KEY_SIZE + 16 {
         return Err(ProtocolError::Crypto("reply ciphertext too short".into()));
     }
@@ -384,8 +322,7 @@ pub fn open_reply_bytes(
     let ct = &wire_blob[xwing::ENCAPSULATED_KEY_SIZE..];
     let info = reply_info(&qr.sid, &qr.fp);
     let aad = qr.aad();
-    xwing::hpke_open_psk(sk_cli, enc, &info, &qr.psk, PSK_ID, &aad, ct)
-        .map_err(|e| ProtocolError::Crypto(e.to_string()))
+    xwing::hpke_open_psk(sk_cli, enc, &info, &qr.psk, PSK_ID, &aad, ct).map_err(|e| ProtocolError::Crypto(e.to_string()))
 }
 
 fn sha256_32(data: &[u8]) -> [u8; 32] {
@@ -398,15 +335,13 @@ fn sha256_32(data: &[u8]) -> [u8; 32] {
 fn hkdf_sha256_32(ikm: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32] {
     let hk = Hkdf::<Sha256>::new(Some(salt), ikm);
     let mut out = [0u8; 32];
-    hk.expand(info, &mut out)
-        .expect("32 bytes is valid HKDF-SHA256 output length");
+    hk.expand(info, &mut out).expect("32 bytes is valid HKDF-SHA256 output length");
     out
 }
 
 fn hkdf_sha256_12(ikm: &[u8], salt: &[u8], info: &[u8]) -> [u8; 12] {
     let hk = Hkdf::<Sha256>::new(Some(salt), ikm);
     let mut out = [0u8; 12];
-    hk.expand(info, &mut out)
-        .expect("12 bytes is valid HKDF-SHA256 output length");
+    hk.expand(info, &mut out).expect("12 bytes is valid HKDF-SHA256 output length");
     out
 }

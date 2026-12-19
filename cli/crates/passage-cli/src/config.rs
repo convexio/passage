@@ -73,8 +73,7 @@ impl StoresFile {
             return Ok(None);
         }
         let raw = fs::read_to_string(path)?;
-        let parsed: Self = toml::from_str(&raw)
-            .map_err(|e| CliError::msg(format!("Invalid store config {}: {e}", path.display())))?;
+        let parsed: Self = toml::from_str(&raw).map_err(|e| CliError::msg(format!("Invalid store config {}: {e}", path.display())))?;
         Ok(Some(parsed))
     }
 
@@ -83,8 +82,7 @@ impl StoresFile {
             fs::create_dir_all(parent)?;
             let _ = set_mode_700(parent);
         }
-        let body = toml::to_string_pretty(self)
-            .map_err(|e| CliError::msg(format!("Failed to serialize store config: {e}")))?;
+        let body = toml::to_string_pretty(self).map_err(|e| CliError::msg(format!("Failed to serialize store config: {e}")))?;
         fs::write(path, body)?;
         let _ = set_mode_600(path);
         Ok(())
@@ -116,14 +114,8 @@ pub fn expand_tilde(raw: &str, home: &Path) -> PathBuf {
 
 /// Validates a named store identifier for `stores.toml`.
 pub fn validate_store_name(name: &str) -> Result<()> {
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    {
-        return Err(CliError::msg(format!(
-            "Invalid store name '{name}'. Use letters, digits, '-', '_', or '.'."
-        )));
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+        return Err(CliError::msg(format!("Invalid store name '{name}'. Use letters, digits, '-', '_', or '.'.")));
     }
     Ok(())
 }
@@ -167,22 +159,15 @@ impl Config {
 
         let (store_name, profile) = if let Some(name) = store_flag {
             let file = StoresFile::load(&cfg_path)?.ok_or_else(|| {
-                CliError::msg(format!(
-                    "Store '{name}' not found: {} does not exist. Add one with `passage stores add {name} <path>`.",
-                    cfg_path.display()
-                ))
+                CliError::msg(format!("Store '{name}' not found: {} does not exist. Add one with `passage stores add {name} <path>`.", cfg_path.display()))
             })?;
             let prof = lookup_store(&file, name, &cfg_path)?;
             (Some(name.to_string()), Some(prof))
         } else if env_store_dir.is_some() {
             (None, None)
         } else if let Some(name) = env_store_name {
-            let file = StoresFile::load(&cfg_path)?.ok_or_else(|| {
-                CliError::msg(format!(
-                    "PASSAGE_STORE='{name}' not found: {} does not exist.",
-                    cfg_path.display()
-                ))
-            })?;
+            let file = StoresFile::load(&cfg_path)?
+                .ok_or_else(|| CliError::msg(format!("PASSAGE_STORE='{name}' not found: {} does not exist.", cfg_path.display())))?;
             let prof = lookup_store(&file, &name, &cfg_path)?;
             (Some(name), Some(prof))
         } else if let Some(file) = StoresFile::load(&cfg_path)? {
@@ -196,11 +181,7 @@ impl Config {
             (None, None)
         };
 
-        let store_dir = if let Some(ref p) = profile {
-            expand_tilde(&p.path, &home)
-        } else {
-            env_store_dir.unwrap_or_else(|| home.join(".passage/store"))
-        };
+        let store_dir = if let Some(ref p) = profile { expand_tilde(&p.path, &home) } else { env_store_dir.unwrap_or_else(|| home.join(".passage/store")) };
 
         let identities_file = profile
             .as_ref()
@@ -209,42 +190,21 @@ impl Config {
             .or_else(|| env_path("PASSAGE_IDENTITIES_FILE"))
             .unwrap_or_else(|| home.join(".passage/identities"));
 
-        let recipients_file = profile
-            .as_ref()
-            .and_then(|p| p.recipients_file.as_deref())
-            .map(|s| expand_tilde(s, &home))
-            .or_else(|| env_path("PASSAGE_RECIPIENTS_FILE"));
+        let recipients_file =
+            profile.as_ref().and_then(|p| p.recipients_file.as_deref()).map(|s| expand_tilde(s, &home)).or_else(|| env_path("PASSAGE_RECIPIENTS_FILE"));
 
-        let recipients_env = profile
-            .as_ref()
-            .and_then(|p| p.recipients.clone())
-            .or_else(|| env_nonempty("PASSAGE_RECIPIENTS"));
+        let recipients_env = profile.as_ref().and_then(|p| p.recipients.clone()).or_else(|| env_nonempty("PASSAGE_RECIPIENTS"));
 
-        Ok(Self::build(
-            &home,
-            store_name,
-            store_dir,
-            identities_file,
-            recipients_file,
-            recipients_env,
-        ))
+        Ok(Self::build(&home, store_name, store_dir, identities_file, recipients_file, recipients_env))
     }
 
     fn from_env_direct() -> Self {
         let home = home_dir();
         let store_dir = env_path("PASSAGE_DIR").unwrap_or_else(|| home.join(".passage/store"));
-        let identities_file =
-            env_path("PASSAGE_IDENTITIES_FILE").unwrap_or_else(|| home.join(".passage/identities"));
+        let identities_file = env_path("PASSAGE_IDENTITIES_FILE").unwrap_or_else(|| home.join(".passage/identities"));
         let recipients_file = env_path("PASSAGE_RECIPIENTS_FILE");
         let recipients_env = env_nonempty("PASSAGE_RECIPIENTS");
-        Self::build(
-            &home,
-            None,
-            store_dir,
-            identities_file,
-            recipients_file,
-            recipients_env,
-        )
+        Self::build(&home, None, store_dir, identities_file, recipients_file, recipients_env)
     }
 
     fn build(
@@ -255,31 +215,16 @@ impl Config {
         recipients_file: Option<PathBuf>,
         recipients_env: Option<String>,
     ) -> Self {
-        let extensions_dir =
-            env_path("PASSAGE_EXTENSIONS_DIR").unwrap_or_else(|| home.join(".passage/extensions"));
-        let enable_extensions = env::var("PASSWORD_STORE_ENABLE_EXTENSIONS")
-            .map(|v| v == "true")
-            .unwrap_or(false);
+        let extensions_dir = env_path("PASSAGE_EXTENSIONS_DIR").unwrap_or_else(|| home.join(".passage/extensions"));
+        let enable_extensions = env::var("PASSWORD_STORE_ENABLE_EXTENSIONS").map(|v| v == "true").unwrap_or(false);
         let age_bin = env_nonempty("PASSAGE_AGE");
-        let clip_time = env::var("PASSWORD_STORE_CLIP_TIME")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(DEFAULT_CLIP_TIME_SECS);
-        let generated_length = env::var("PASSWORD_STORE_GENERATED_LENGTH")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .filter(|&n| n > 0)
-            .unwrap_or(DEFAULT_GENERATED_LENGTH);
-        let character_set = env_nonempty("PASSWORD_STORE_CHARACTER_SET")
-            .unwrap_or_else(|| DEFAULT_CHARACTER_SET.to_string());
-        let character_set_no_symbols = env_nonempty("PASSWORD_STORE_CHARACTER_SET_NO_SYMBOLS")
-            .unwrap_or_else(|| DEFAULT_CHARACTER_SET_NO_SYMBOLS.to_string());
-        let x_selection =
-            env_nonempty("PASSWORD_STORE_X_SELECTION").unwrap_or_else(|| "clipboard".to_string());
-        let umask = env::var("PASSWORD_STORE_UMASK")
-            .ok()
-            .and_then(|v| u32::from_str_radix(v.trim().trim_start_matches('0'), 8).ok())
-            .unwrap_or(0o077);
+        let clip_time = env::var("PASSWORD_STORE_CLIP_TIME").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(DEFAULT_CLIP_TIME_SECS);
+        let generated_length =
+            env::var("PASSWORD_STORE_GENERATED_LENGTH").ok().and_then(|v| v.parse::<usize>().ok()).filter(|&n| n > 0).unwrap_or(DEFAULT_GENERATED_LENGTH);
+        let character_set = env_nonempty("PASSWORD_STORE_CHARACTER_SET").unwrap_or_else(|| DEFAULT_CHARACTER_SET.to_string());
+        let character_set_no_symbols = env_nonempty("PASSWORD_STORE_CHARACTER_SET_NO_SYMBOLS").unwrap_or_else(|| DEFAULT_CHARACTER_SET_NO_SYMBOLS.to_string());
+        let x_selection = env_nonempty("PASSWORD_STORE_X_SELECTION").unwrap_or_else(|| "clipboard".to_string());
+        let umask = env::var("PASSWORD_STORE_UMASK").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches('0'), 8).ok()).unwrap_or(0o077);
 
         Self {
             store_name,
@@ -306,11 +251,7 @@ impl Config {
 
     pub fn entry_path(&self, rel: &str) -> PathBuf {
         let trimmed = rel.trim_start_matches('/');
-        if trimmed.is_empty() {
-            self.store_dir.clone()
-        } else {
-            self.store_dir.join(trimmed)
-        }
+        if trimmed.is_empty() { self.store_dir.clone() } else { self.store_dir.join(trimmed) }
     }
 }
 
@@ -318,15 +259,8 @@ fn lookup_store(file: &StoresFile, name: &str, cfg_path: &Path) -> Result<StoreP
     if let Some(prof) = file.stores.get(name) {
         return Ok(prof.clone());
     }
-    let available = if file.stores.is_empty() {
-        "(none configured)".to_string()
-    } else {
-        file.stores.keys().cloned().collect::<Vec<_>>().join(", ")
-    };
-    Err(CliError::msg(format!(
-        "Store '{name}' not found in {}. Configured stores: {available}",
-        cfg_path.display()
-    )))
+    let available = if file.stores.is_empty() { "(none configured)".to_string() } else { file.stores.keys().cloned().collect::<Vec<_>>().join(", ") };
+    Err(CliError::msg(format!("Store '{name}' not found in {}. Configured stores: {available}", cfg_path.display())))
 }
 
 pub(crate) fn home_dir() -> PathBuf {
@@ -350,15 +284,11 @@ fn env_path(key: &str) -> Option<PathBuf> {
 /// Rejects path traversal components (`..`) and NUL bytes, matching `password-store.sh`.
 pub fn check_sneaky_path(path: &str) -> Result<()> {
     if path.contains('\0') {
-        return Err(CliError::msg(
-            "Error: You've attempted to pass a sneaky path to passage. Go home.",
-        ));
+        return Err(CliError::msg("Error: You've attempted to pass a sneaky path to passage. Go home."));
     }
     for segment in path.split(['/', '\\']) {
         if segment == ".." {
-            return Err(CliError::msg(
-                "Error: You've attempted to pass a sneaky path to passage. Go home.",
-            ));
+            return Err(CliError::msg("Error: You've attempted to pass a sneaky path to passage. Go home."));
         }
     }
     Ok(())
@@ -385,12 +315,7 @@ pub fn today_iso() -> String {
 
 /// Returns the local machine hostname (sanitized to single line).
 pub fn local_hostname() -> String {
-    hostname::get()
-        .ok()
-        .and_then(|os| os.into_string().ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "desktop".to_string())
+    hostname::get().ok().and_then(|os| os.into_string().ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "desktop".to_string())
 }
 
 /// Prompts `[y/N]` when stdin is a TTY. Returns `Ok(true)` automatically when non-interactive,
