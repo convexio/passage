@@ -1,0 +1,79 @@
+# Obsigio Autonomous Conductor Product & Quality Catalog
+
+[product]
+slug = "passage"
+display_name = "Passage"
+tier = 3
+default_branch = "main"
+skills = [
+  "convexio-product-standard",
+  "repo-standards",
+  "convexio-verification",
+  "convexio-rust",
+  "convexio-cli",
+  "forgejo-ci",
+]
+
+[[modules]]
+slug = "rust-cli-relay"
+code_paths = [
+  "cli/crates/passage-age/**",
+  "cli/crates/passage-cli/**",
+  "cli/crates/passage-protocol/**",
+  "cli/crates/passage-relay/**",
+  "cli/Cargo.toml",
+  "cli/deny.toml",
+  "Dockerfile.relay",
+]
+disciplines = ["issue-delivery", "security-hardening", "architecture-review", "quality-perf"]
+verify_commands = [
+  "mise run lint",
+  "mise run test",
+]
+
+[[modules]]
+slug = "apple-apps-passagekit"
+code_paths = [
+  "PassageKit/**",
+  "App/**",
+  "AutoFill/**",
+  "Controls/**",
+  "Shared/**",
+  "Config/**",
+  "Passage.xcodeproj/**",
+]
+disciplines = ["issue-delivery", "security-hardening", "quality-perf"]
+verify_commands = [
+  "mise run check:docs",
+  "mise run lint",
+]
+notes = "Run just test and just build on macOS for Xcode/Swift PassageKit verification."
+
+[[modules]]
+slug = "docs-and-release"
+code_paths = [
+  "docs/**",
+  "AppStore/**",
+  "scripts/**",
+  "justfile",
+  "mise.toml",
+  "README.md",
+]
+disciplines = ["gold-standard-audit", "docs-sync"]
+verify_commands = [
+  "mise run check:docs",
+  "mise run lint",
+]
+notes = "Public MIT repository mirrored to GitHub. Keep all tracked source, scripts, and documentation free of private hostnames or customer references."
+
+[[cadences]]
+slug = "gold-standard-drift-audit"
+module = "docs-and-release"
+discipline = "gold-standard-audit"
+soft_days = 7
+hard_days = 14
+watermark = "quality_signal"
+harness = "codex"
+agent_identity = "obsigio-arch"
+sandbox_profile = "obsigio-coding-kata"
+prompt_hint = "Run ci-kit repo-lint --json, mise run check, public-hygiene checks, and workflow/doc/hygiene checks; emit artifacts/gold-standard-scorecard.json and file bounded findings for any Convexio Gold Standard or public-mirror hygiene drift."
