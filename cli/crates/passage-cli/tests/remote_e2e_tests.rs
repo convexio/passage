@@ -166,6 +166,19 @@ async fn e2e_passage_ask_cancelled_exits_with_code_2() {
     assert!(stderr_all.contains("cancelled"));
 }
 
+fn clean_git_env(cmd: &mut Command) -> &mut Command {
+    for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX"] {
+        cmd.env_remove(var);
+    }
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1")
+}
+
+fn git_cmd() -> Command {
+    let mut cmd = Command::new("git");
+    clean_git_env(&mut cmd);
+    cmd
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn e2e_passage_pair_flow_a_desktop_has_store_phone_sends_tag_pq() {
     let relay = spawn_relay().await;
@@ -177,12 +190,13 @@ async fn e2e_passage_pair_flow_a_desktop_has_store_phone_sends_tag_pq() {
     fs::create_dir_all(&home).unwrap();
 
     // Initialize bare remote
-    assert!(Command::new("git").args(["init", "--bare"]).arg(&bare_remote).status().unwrap().success());
+    assert!(git_cmd().args(["init", "--bare"]).arg(&bare_remote).status().unwrap().success());
 
     // Initialize desktop PQ store and insert a secret
     let run_desktop = |args: &[&str]| {
-        Command::new(passage_bin())
-            .args(args)
+        let mut cmd = Command::new(passage_bin());
+        clean_git_env(&mut cmd);
+        cmd.args(args)
             .env("HOME", &home)
             .env("PASSAGE_DIR", &store_dir)
             .env("PASSAGE_IDENTITIES_FILE", &id_file)
@@ -196,7 +210,9 @@ async fn e2e_passage_pair_flow_a_desktop_has_store_phone_sends_tag_pq() {
     };
 
     assert!(run_desktop(&["init"]).status.success());
-    let mut ins = Command::new(passage_bin())
+    let mut ins_cmd = Command::new(passage_bin());
+    clean_git_env(&mut ins_cmd);
+    let mut ins = ins_cmd
         .args(["insert", "-e", "corp/vpn"])
         .env("HOME", &home)
         .env("PASSAGE_DIR", &store_dir)
@@ -219,7 +235,9 @@ async fn e2e_passage_pair_flow_a_desktop_has_store_phone_sends_tag_pq() {
     assert!(run_desktop(&["git", "push", "-u", "origin", &branch]).status.success());
 
     // Start `passage pair --yes` (Flow A)
-    let mut child = Command::new(passage_bin())
+    let mut child_cmd = Command::new(passage_bin());
+    clean_git_env(&mut child_cmd);
+    let mut child = child_cmd
         .args(["pair", "--yes", "--relay", &relay, "--qr-ascii", "--print-url", "--timeout", "15"])
         .env("HOME", &home)
         .env("PASSAGE_DIR", &store_dir)
@@ -288,7 +306,7 @@ async fn e2e_passage_pair_flow_a_desktop_has_store_phone_sends_tag_pq() {
     assert_eq!(pt, b"vpn-pass-42\n");
 
     // Verify commit was pushed to bare remote
-    let remote_log = Command::new("git").args(["--git-dir", bare_remote.to_str().unwrap(), "log", "--all", "--oneline"]).output().unwrap();
+    let remote_log = git_cmd().args(["--git-dir", bare_remote.to_str().unwrap(), "log", "--all", "--oneline"]).output().unwrap();
     let log_str = String::from_utf8(remote_log.stdout).unwrap();
     assert!(log_str.contains("Pair device 'Gordon's iPhone'"), "unexpected remote log: {log_str}\nstderr: {}", String::from_utf8_lossy(&remote_log.stderr));
 }
@@ -301,8 +319,8 @@ async fn e2e_passage_pair_flow_b_unconfigured_desktop_onboards_from_phone() {
     // Prepare Phone's store + bare git remote
     let bare_remote = tmp.path().join("phone-origin.git");
     let phone_work = tmp.path().join("phone-store");
-    assert!(Command::new("git").args(["init", "--bare"]).arg(&bare_remote).status().unwrap().success());
-    assert!(Command::new("git").args(["clone"]).arg(&bare_remote).arg(&phone_work).status().unwrap().success());
+    assert!(git_cmd().args(["init", "--bare"]).arg(&bare_remote).status().unwrap().success());
+    assert!(git_cmd().args(["clone"]).arg(&bare_remote).arg(&phone_work).status().unwrap().success());
 
     let phone_id = HybridIdentity::generate();
     let phone_pub = phone_id.recipient().encoded();
@@ -312,7 +330,7 @@ async fn e2e_passage_pair_flow_b_unconfigured_desktop_onboards_from_phone() {
     fs::write(phone_work.join("bank/pin.age"), initial_ct).unwrap();
 
     let git_phone = |args: &[&str]| {
-        Command::new("git")
+        git_cmd()
             .arg("-C")
             .arg(&phone_work)
             .args(args)
@@ -335,7 +353,9 @@ async fn e2e_passage_pair_flow_b_unconfigured_desktop_onboards_from_phone() {
     let desktop_store = desktop_home.join(".passage/store");
     let desktop_id_file = desktop_home.join(".passage/identities");
 
-    let mut child = Command::new(passage_bin())
+    let mut child_cmd = Command::new(passage_bin());
+    clean_git_env(&mut child_cmd);
+    let mut child = child_cmd
         .args(["pair", "--yes", "--relay", &relay, "--qr-ascii", "--print-url", "--timeout", "15"])
         .env("HOME", &desktop_home)
         .env("PASSAGE_DIR", &desktop_store)
