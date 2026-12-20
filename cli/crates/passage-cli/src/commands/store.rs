@@ -1095,12 +1095,12 @@ fn cmd_recipients_revoke(config: &Config, needle: &str, dry_run: bool, no_reencr
     for file in all_entries {
         let rel = file.strip_prefix(&config.store_dir).unwrap_or(file.as_path());
         let rel_dir = rel.parent().unwrap_or_else(|| Path::new(""));
-        if let Some(governing_rf) = find_recipients_file(&config.store_dir, rel_dir) {
-            if affected_rf_set.contains(&governing_rf) {
-                let display = rel.to_string_lossy().replace('\\', "/").trim_end_matches(".age").to_string();
-                affected_files.push(file);
-                entries_to_rotate.push(display);
-            }
+        if let Some(governing_rf) = find_recipients_file(&config.store_dir, rel_dir)
+            && affected_rf_set.contains(&governing_rf)
+        {
+            let display = rel.to_string_lossy().replace('\\', "/").trim_end_matches(".age").to_string();
+            affected_files.push(file);
+            entries_to_rotate.push(display);
         }
     }
     entries_to_rotate.sort();

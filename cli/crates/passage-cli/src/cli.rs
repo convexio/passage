@@ -535,10 +535,10 @@ pub fn extract_leading_store_flag(raw: &[String]) -> (Option<String>, usize) {
     if let Some(val) = first.strip_prefix("--store=") {
         return (Some(val.to_string()), 1);
     }
-    if let Some(val) = first.strip_prefix("-s") {
-        if !val.is_empty() {
-            return (Some(val.to_string()), 1);
-        }
+    if let Some(val) = first.strip_prefix("-s")
+        && !val.is_empty()
+    {
+        return (Some(val.to_string()), 1);
     }
     (None, 0)
 }
@@ -584,17 +584,19 @@ pub fn preprocess_args(raw: Vec<String>) -> Vec<String> {
                 normalized.push(a);
                 continue;
             }
-            if let Some(rest) = a.strip_prefix("-c") {
-                if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-                    normalized.push(format!("-c={rest}"));
-                    continue;
-                }
+            if let Some(rest) = a.strip_prefix("-c")
+                && !rest.is_empty()
+                && rest.chars().all(|c| c.is_ascii_digit())
+            {
+                normalized.push(format!("-c={rest}"));
+                continue;
             }
-            if let Some(rest) = a.strip_prefix("-q") {
-                if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-                    normalized.push(format!("-q={rest}"));
-                    continue;
-                }
+            if let Some(rest) = a.strip_prefix("-q")
+                && !rest.is_empty()
+                && rest.chars().all(|c| c.is_ascii_digit())
+            {
+                normalized.push(format!("-q={rest}"));
+                continue;
             }
             normalized.push(a);
         }

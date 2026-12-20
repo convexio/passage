@@ -112,48 +112,44 @@ impl Config {
     /// Loads configuration from `PASSAGE_RELAY_*` environment variables with safe defaults.
     pub fn from_env() -> Self {
         let mut cfg = Self::default();
-        if let Ok(v) = std::env::var("PASSAGE_RELAY_LISTEN") {
-            if !v.trim().is_empty() {
-                cfg.listen = v;
-            }
+        if let Ok(v) = std::env::var("PASSAGE_RELAY_LISTEN")
+            && !v.trim().is_empty()
+        {
+            cfg.listen = v;
         }
-        if let Ok(v) = std::env::var("PASSAGE_RELAY_TTL_SECS") {
-            if let Ok(secs) = v.parse::<u64>() {
-                if secs > 0 {
-                    cfg.ttl = Duration::from_secs(secs);
-                }
-            }
+        if let Ok(v) = std::env::var("PASSAGE_RELAY_TTL_SECS")
+            && let Ok(secs) = v.parse::<u64>()
+            && secs > 0
+        {
+            cfg.ttl = Duration::from_secs(secs);
         }
-        if let Ok(v) = std::env::var("PASSAGE_RELAY_MAX_SESSIONS") {
-            if let Ok(max) = v.parse::<usize>() {
-                if max > 0 {
-                    cfg.max_sessions = max;
-                }
-            }
+        if let Ok(v) = std::env::var("PASSAGE_RELAY_MAX_SESSIONS")
+            && let Ok(max) = v.parse::<usize>()
+            && max > 0
+        {
+            cfg.max_sessions = max;
         }
-        if let Ok(v) = std::env::var("PASSAGE_RELAY_MAX_BODY_BYTES") {
-            if let Ok(max) = v.parse::<usize>() {
-                if max > 0 {
-                    cfg.max_body_bytes = max;
-                }
-            }
+        if let Ok(v) = std::env::var("PASSAGE_RELAY_MAX_BODY_BYTES")
+            && let Ok(max) = v.parse::<usize>()
+            && max > 0
+        {
+            cfg.max_body_bytes = max;
         }
-        if let Ok(v) = std::env::var("PASSAGE_RELAY_APPLE_APP_ID") {
-            if !v.trim().is_empty() {
-                cfg.apple_app_id = v;
-            }
+        if let Ok(v) = std::env::var("PASSAGE_RELAY_APPLE_APP_ID")
+            && !v.trim().is_empty()
+        {
+            cfg.apple_app_id = v;
         }
-        if let Ok(v) = std::env::var("PASSAGE_RELAY_RATE_LIMIT_PER_MIN") {
-            if let Ok(rate) = v.parse::<u32>() {
-                cfg.rate_limit_per_min = rate;
-            }
+        if let Ok(v) = std::env::var("PASSAGE_RELAY_RATE_LIMIT_PER_MIN")
+            && let Ok(rate) = v.parse::<u32>()
+        {
+            cfg.rate_limit_per_min = rate;
         }
-        if let Ok(v) = std::env::var("PASSAGE_RELAY_RATE_LIMIT_BURST") {
-            if let Ok(burst) = v.parse::<u32>() {
-                if burst > 0 {
-                    cfg.rate_limit_burst = burst;
-                }
-            }
+        if let Ok(v) = std::env::var("PASSAGE_RELAY_RATE_LIMIT_BURST")
+            && let Ok(burst) = v.parse::<u32>()
+            && burst > 0
+        {
+            cfg.rate_limit_burst = burst;
         }
         cfg
     }
@@ -339,17 +335,16 @@ async fn landing_page() -> impl IntoResponse {
 }
 
 fn client_ip(headers: &HeaderMap, peer: Option<Extension<ConnectInfo<SocketAddr>>>) -> IpAddr {
-    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        if let Some(first) = xff.split(',').next() {
-            if let Ok(ip) = first.trim().parse::<IpAddr>() {
-                return ip;
-            }
-        }
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+        && let Some(first) = xff.split(',').next()
+        && let Ok(ip) = first.trim().parse::<IpAddr>()
+    {
+        return ip;
     }
-    if let Some(xri) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        if let Ok(ip) = xri.trim().parse::<IpAddr>() {
-            return ip;
-        }
+    if let Some(xri) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
+        && let Ok(ip) = xri.trim().parse::<IpAddr>()
+    {
+        return ip;
     }
     peer.map(|Extension(ConnectInfo(addr))| addr.ip()).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
 }

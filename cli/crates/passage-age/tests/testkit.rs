@@ -154,15 +154,15 @@ fn cctv_header_and_stream_round_trips() {
         rebuilt.extend_from_slice(&v.file[offset..]);
         assert_eq!(rebuilt, v.file, "vector {}: header round-trip mismatch", v.name);
 
-        if v.expect == "success" {
-            if let Some(ref fk) = v.file_key {
-                let payload_bytes = &v.file[offset..];
-                let nonce = &payload_bytes[..16];
-                let key = payload::payload_key(fk, nonce);
-                let mut pt = Vec::new();
-                payload::decrypt(&payload_bytes[16..], &key, |c| pt.extend_from_slice(c)).unwrap();
-                assert_eq!(payload::encrypt(&pt, &key), &payload_bytes[16..], "vector {}: STREAM round-trip mismatch", v.name);
-            }
+        if v.expect == "success"
+            && let Some(ref fk) = v.file_key
+        {
+            let payload_bytes = &v.file[offset..];
+            let nonce = &payload_bytes[..16];
+            let key = payload::payload_key(fk, nonce);
+            let mut pt = Vec::new();
+            payload::decrypt(&payload_bytes[16..], &key, |c| pt.extend_from_slice(c)).unwrap();
+            assert_eq!(payload::encrypt(&pt, &key), &payload_bytes[16..], "vector {}: STREAM round-trip mismatch", v.name);
         }
     }
 }

@@ -125,18 +125,18 @@ impl Otp {
         let mut fields: HashMap<String, String> = HashMap::new();
         for line in entry_text.lines() {
             let trimmed = line.trim();
-            if trimmed.to_ascii_lowercase().starts_with("otpauth://") {
-                if let Some(otp) = Self::from_uri(trimmed) {
-                    return Some(otp);
-                }
+            if trimmed.to_ascii_lowercase().starts_with("otpauth://")
+                && let Some(otp) = Self::from_uri(trimmed)
+            {
+                return Some(otp);
             }
             if let Some((k, v)) = trimmed.split_once(':') {
                 let key = k.trim().to_ascii_lowercase();
                 let val = v.trim();
-                if val.to_ascii_lowercase().starts_with("otpauth://") {
-                    if let Some(otp) = Self::from_uri(val) {
-                        return Some(otp);
-                    }
+                if val.to_ascii_lowercase().starts_with("otpauth://")
+                    && let Some(otp) = Self::from_uri(val)
+                {
+                    return Some(otp);
                 }
                 if key.starts_with("otp_") {
                     fields.insert(key, val.to_string());

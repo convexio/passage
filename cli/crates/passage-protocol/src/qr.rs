@@ -95,20 +95,20 @@ impl QrPayload {
         if self.version != PROTOCOL_VERSION {
             return Err(ProtocolError::UnsupportedVersion(self.version));
         }
-        if let Some(ref relay) = self.relay {
-            if relay.is_empty() || relay.len() > MAX_RELAY_URL_LEN {
-                return Err(ProtocolError::InvalidPayload(format!("relay URL length must be 1..={MAX_RELAY_URL_LEN}")));
-            }
+        if let Some(ref relay) = self.relay
+            && (relay.is_empty() || relay.len() > MAX_RELAY_URL_LEN)
+        {
+            return Err(ProtocolError::InvalidPayload(format!("relay URL length must be 1..={MAX_RELAY_URL_LEN}")));
         }
-        if let Some(ref query) = self.query {
-            if query.len() > MAX_QUERY_LEN {
-                return Err(ProtocolError::InvalidPayload(format!("query exceeds {MAX_QUERY_LEN} bytes")));
-            }
+        if let Some(ref query) = self.query
+            && query.len() > MAX_QUERY_LEN
+        {
+            return Err(ProtocolError::InvalidPayload(format!("query exceeds {MAX_QUERY_LEN} bytes")));
         }
-        if let Some(ref field) = self.field {
-            if field.len() > MAX_FIELD_LEN {
-                return Err(ProtocolError::InvalidPayload(format!("field exceeds {MAX_FIELD_LEN} bytes")));
-            }
+        if let Some(ref field) = self.field
+            && field.len() > MAX_FIELD_LEN
+        {
+            return Err(ProtocolError::InvalidPayload(format!("field exceeds {MAX_FIELD_LEN} bytes")));
         }
 
         let mut out = Vec::with_capacity(FIXED_HEADER_SIZE);

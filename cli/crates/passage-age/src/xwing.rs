@@ -33,7 +33,7 @@ pub(crate) fn validate_mlkem768_ek(bytes: &[u8]) -> Result<()> {
     if bytes.len() != MLKEM_PUBLIC_KEY_SIZE {
         return Err(AgeError::InvalidEncoding("invalid ML-KEM-768 public key length".into()));
     }
-    for chunk in bytes[..1152].chunks_exact(3) {
+    for chunk in bytes[..1152].as_chunks::<3>().0 {
         let d1 = u16::from(chunk[0]) | ((u16::from(chunk[1]) & 0x0f) << 8);
         let d2 = (u16::from(chunk[1]) >> 4) | (u16::from(chunk[2]) << 4);
         if d1 >= 3329 || d2 >= 3329 {
