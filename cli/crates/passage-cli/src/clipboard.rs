@@ -33,10 +33,10 @@ pub fn run_clear_clip(seconds: u64, expected_hash: &str, selection: &str) -> Res
         return Ok(());
     };
     let current = get_clipboard_text(&mut cb, selection);
-    if let Ok(text) = current {
-        if sha256_hex(text.as_bytes()) == expected_hash {
-            let _ = clear_clipboard(&mut cb, selection);
-        }
+    if let Ok(text) = current
+        && sha256_hex(text.as_bytes()) == expected_hash
+    {
+        let _ = clear_clipboard(&mut cb, selection);
     }
     Ok(())
 }

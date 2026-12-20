@@ -86,10 +86,10 @@ pub fn cmd_audit(config: &Config, args: AuditArgs) -> Result<()> {
         print_human_report(&report, use_color(io::stdout().is_terminal()));
     }
 
-    if let Some(threshold) = args.fail_on {
-        if report.has_at_least(threshold.into()) {
-            return Err(CliError::msg(format!("Audit failed: findings at or above '{}' severity.", Severity::from(threshold).as_str())));
-        }
+    if let Some(threshold) = args.fail_on
+        && report.has_at_least(threshold.into())
+    {
+        return Err(CliError::msg(format!("Audit failed: findings at or above '{}' severity.", Severity::from(threshold).as_str())));
     }
 
     Ok(())

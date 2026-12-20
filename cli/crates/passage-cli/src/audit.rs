@@ -451,14 +451,14 @@ pub fn assess_password_strength(password: &str) -> StrengthAssessment {
     }
 
     // Check diceware-style passphrase (e.g. `correct-horse-battery-staple-mango` from `passage generate --words 5`).
-    if let Some(passphrase_bits) = detect_passphrase_entropy(&chars, password) {
-        if !is_common_base {
-            let strength = classify_bits(passphrase_bits, len);
-            if passphrase_bits < 60.0 {
-                reasons.push("short passphrase".to_string());
-            }
-            return StrengthAssessment { strength, entropy_bits: round1(passphrase_bits), reasons };
+    if let Some(passphrase_bits) = detect_passphrase_entropy(&chars, password)
+        && !is_common_base
+    {
+        let strength = classify_bits(passphrase_bits, len);
+        if passphrase_bits < 60.0 {
+            reasons.push("short passphrase".to_string());
         }
+        return StrengthAssessment { strength, entropy_bits: round1(passphrase_bits), reasons };
     }
 
     let mut has_lower = false;
@@ -686,17 +686,17 @@ pub fn run_local_audit(
 
         // 1. Breach findings (if breach check ran)
         let sha1 = sha1_hex_upper(pw);
-        if let Some(&count) = breach_counts.get(&sha1) {
-            if count > 0 {
-                findings.push(AuditFinding {
-                    severity: Severity::Critical,
-                    kind: FindingKind::BreachedPassword,
-                    target: entry.entry_path.clone(),
-                    message: format!("Password appeared in {count} known data breach{}.", if count == 1 { "" } else { "es" }),
-                    breach_count: Some(count),
-                    related_entries: Vec::new(),
-                });
-            }
+        if let Some(&count) = breach_counts.get(&sha1)
+            && count > 0
+        {
+            findings.push(AuditFinding {
+                severity: Severity::Critical,
+                kind: FindingKind::BreachedPassword,
+                target: entry.entry_path.clone(),
+                message: format!("Password appeared in {count} known data breach{}.", if count == 1 { "" } else { "es" }),
+                breach_count: Some(count),
+                related_entries: Vec::new(),
+            });
         }
 
         // 2. Password strength
@@ -928,10 +928,10 @@ pub fn check_hibp_offline(sha1_hashes: &BTreeSet<String>, dump_path: &Path) -> R
         if target.len() != 40 {
             continue;
         }
-        if let Some(count) = binary_search_hibp_file(&mut reader, file_len, target)? {
-            if count > 0 {
-                matches.insert(target.clone(), count);
-            }
+        if let Some(count) = binary_search_hibp_file(&mut reader, file_len, target)?
+            && count > 0
+        {
+            matches.insert(target.clone(), count);
         }
     }
 

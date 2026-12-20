@@ -202,11 +202,11 @@ impl SecureTempDir {
     #[cfg(target_os = "linux")]
     fn choose_base() -> (PathBuf, bool) {
         let shm = Path::new("/dev/shm");
-        if shm.is_dir() {
-            if let Ok(test) = tempfile::Builder::new().prefix(".passage-probe.").tempfile_in(shm) {
-                drop(test);
-                return (shm.to_path_buf(), true);
-            }
+        if shm.is_dir()
+            && let Ok(test) = tempfile::Builder::new().prefix(".passage-probe.").tempfile_in(shm)
+        {
+            drop(test);
+            return (shm.to_path_buf(), true);
         }
         (std::env::temp_dir(), false)
     }
@@ -225,17 +225,17 @@ impl Drop for SecureTempDir {
                 if p.is_file() {
                     if let Ok(meta) = fs::metadata(&p) {
                         let len = meta.len() as usize;
-                        if len > 0 {
-                            if let Ok(mut f) = fs::OpenOptions::new().write(true).open(&p) {
-                                let zeros = vec![0u8; len.min(65536)];
-                                let mut remaining = len;
-                                while remaining > 0 {
-                                    let n = remaining.min(zeros.len());
-                                    let _ = f.write_all(&zeros[..n]);
-                                    remaining -= n;
-                                }
-                                let _ = f.sync_all();
+                        if len > 0
+                            && let Ok(mut f) = fs::OpenOptions::new().write(true).open(&p)
+                        {
+                            let zeros = vec![0u8; len.min(65536)];
+                            let mut remaining = len;
+                            while remaining > 0 {
+                                let n = remaining.min(zeros.len());
+                                let _ = f.write_all(&zeros[..n]);
+                                remaining -= n;
                             }
+                            let _ = f.sync_all();
                         }
                     }
                     let _ = fs::remove_file(&p);
