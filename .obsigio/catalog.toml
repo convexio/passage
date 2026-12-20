@@ -3,7 +3,9 @@
 [product]
 slug = "passage"
 display_name = "Passage"
-tier = 3
+# Temporarily Tier 2 until pre-audit multi-store shared vault milestone completes;
+# revert to tier = 3 and 30d/60d needs-triage audits afterwards.
+tier = 2
 default_branch = "main"
 skills = [
   "convexio-product-standard",
