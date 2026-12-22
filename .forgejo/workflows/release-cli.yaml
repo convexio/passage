@@ -328,7 +328,7 @@ jobs:
           TAG: ${{ needs.ensure-release.outputs.tag }}
           VERSION: ${{ needs.ensure-release.outputs.version }}
           REPO_TOKEN: ${{ github.token }}
-          GITHUB_RELEASE_TOKEN: ${{ secrets.GITHUB_RELEASE_TOKEN }}
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           HOMEBREW_TAP_SSH_KEY_B64: ${{ secrets.HOMEBREW_TAP_SSH_KEY_B64 }}
         run: |
           set -euo pipefail
@@ -341,5 +341,5 @@ jobs:
             bash scripts/github-release-upload.sh "$TAG" dist/*
             bash scripts/update-homebrew-tap.sh "$VERSION" dist/SHA256SUMS
           else
-            echo "GITHUB_RELEASE_TOKEN not configured; Forgejo Release is published, skipping GitHub Release & Homebrew tap update."
+            echo "GH_RELEASE_TOKEN not configured; Forgejo Release is published, skipping GitHub Release & Homebrew tap update."
           fi
