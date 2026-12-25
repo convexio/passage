@@ -91,7 +91,8 @@ jobs:
               push origin "refs/tags/${tag}"
           fi
 
-          bash scripts/forgejo-release-upload.sh ensure "$tag"
+          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          bash /tmp/forgejo-release-asset.sh ensure "$tag" "Passage CLI ${version}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "should_release=true" >> "$GITHUB_OUTPUT"
@@ -163,13 +164,8 @@ jobs:
           done
 
           ls -lh dist/
-          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/passage-*.tar.xz
-
-      - name: Upload Linux release artifacts
-        uses: https://data.forgejo.org/forgejo/upload-artifact@v5
-        with:
-          name: dist-linux
-          path: dist/passage-*.tar.xz
+          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/passage-*.tar.xz
 
   build-macos:
     name: Build macOS (arm64 & x86_64)
@@ -222,13 +218,8 @@ jobs:
           done
 
           ls -lh dist/
-          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/passage-*.tar.xz
-
-      - name: Upload macOS release artifacts
-        uses: https://data.forgejo.org/forgejo/upload-artifact@v5
-        with:
-          name: dist-macos
-          path: dist/passage-*.tar.xz
+          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/passage-*.tar.xz
 
   build-windows:
     name: Build Windows (x86_64 & aarch64 MSVC)
@@ -296,13 +287,8 @@ jobs:
           done
 
           ls -lh dist/
-          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/passage-*.zip
-
-      - name: Upload Windows release artifacts
-        uses: https://data.forgejo.org/forgejo/upload-artifact@v5
-        with:
-          name: dist-windows
-          path: dist/passage-*.zip
+          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/passage-*.zip
 
   publish:
     name: Publish SHA256SUMS, GitHub Release & Homebrew Tap
@@ -317,12 +303,6 @@ jobs:
         with:
           token: ${{ github.token }}
 
-      - name: Download release artifacts
-        uses: https://data.forgejo.org/forgejo/download-artifact@v7
-        with:
-          path: dist
-          merge-multiple: true
-
       - name: Generate SHA256SUMS, mirror to GitHub Release, and update Homebrew tap
         env:
           TAG: ${{ needs.ensure-release.outputs.tag }}
@@ -332,10 +312,19 @@ jobs:
           HOMEBREW_TAP_SSH_KEY_B64: ${{ secrets.HOMEBREW_TAP_SSH_KEY_B64 }}
         run: |
           set -euo pipefail
+          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          rm -rf dist
+          bash /tmp/forgejo-release-asset.sh download "$TAG" dist \
+            "passage-${VERSION}-x86_64-unknown-linux-musl.tar.xz" \
+            "passage-${VERSION}-aarch64-unknown-linux-musl.tar.xz" \
+            "passage-${VERSION}-aarch64-apple-darwin.tar.xz" \
+            "passage-${VERSION}-x86_64-apple-darwin.tar.xz" \
+            "passage-${VERSION}-x86_64-pc-windows-msvc.zip" \
+            "passage-${VERSION}-aarch64-pc-windows-msvc.zip"
           rm -f dist/SHA256SUMS
           (cd dist && sha256sum passage-* > SHA256SUMS)
           cat dist/SHA256SUMS
-          bash scripts/forgejo-release-upload.sh upload "$TAG" dist/SHA256SUMS
+          bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/SHA256SUMS
 
           if [ -n "${GITHUB_RELEASE_TOKEN:-}" ]; then
             bash scripts/github-release-upload.sh "$TAG" dist/*
