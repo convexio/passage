@@ -175,6 +175,29 @@ pub enum Commands {
         #[arg(default_value = "clipboard")]
         selection: String,
     },
+
+    /// Internal dynamic shell completion helper
+    #[command(name = "__complete", hide = true)]
+    Complete {
+        /// What to complete
+        #[arg(value_enum)]
+        kind: CompleteKind,
+        /// Include tab-separated descriptions (for Fish)
+        #[arg(long = "describe")]
+        describe: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CompleteKind {
+    /// Password entries only (.age files without suffix)
+    Entries,
+    /// Password directories only (with trailing /)
+    Dirs,
+    /// Password entries and directories
+    Paths,
+    /// Configured named stores from stores.toml
+    Stores,
 }
 
 #[derive(Debug, Args)]
@@ -509,6 +532,7 @@ const KNOWN_SUBCOMMANDS: &[&str] = &[
     "help",
     "mangen",
     "__clear-clip",
+    "__complete",
     "-h",
     "--help",
     "-V",
