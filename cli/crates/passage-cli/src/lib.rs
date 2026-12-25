@@ -2,6 +2,7 @@ pub mod audit;
 pub mod cli;
 pub mod clipboard;
 pub mod commands;
+pub mod completions;
 pub mod config;
 pub mod crypto;
 pub mod git;
@@ -59,10 +60,11 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
     match cli.command {
         Commands::Stores { action } => return stores::cmd_stores(action),
         Commands::Completions { shell } => {
-            let mut cmd = Cli::command();
-            clap_complete::generate(shell, &mut cmd, "passage", &mut io::stdout());
+            let mut stdout = io::stdout().lock();
+            completions::generate_completions(shell, &mut stdout)?;
             return Ok(());
         }
+        Commands::Complete { kind, describe } => return completions::cmd_complete(cli.store.as_deref(), kind, describe),
         Commands::Version => {
             println!("passage {} (age 1.3 + PQ-E2EE)", env!("CARGO_PKG_VERSION"));
             return Ok(());
@@ -95,7 +97,12 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
         Commands::Init { classic, no_git, recovery } => store::cmd_init(&config, classic, no_git, recovery),
         Commands::Ask(args) => remote::cmd_ask(&config, args),
         Commands::Pair(args) => remote::cmd_pair(&config, args),
-        Commands::Stores { .. } | Commands::Completions { .. } | Commands::Version | Commands::Mangen { .. } | Commands::ClearClip { .. } => unreachable!(),
+        Commands::Stores { .. }
+        | Commands::Completions { .. }
+        | Commands::Complete { .. }
+        | Commands::Version
+        | Commands::Mangen { .. }
+        | Commands::ClearClip { .. } => unreachable!(),
     }
 }
 
