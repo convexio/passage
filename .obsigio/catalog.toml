@@ -92,3 +92,16 @@ harness = "codex"
 agent_identity = "obsigio-arch"
 sandbox_profile = "obsigio-coding-kata"
 prompt_hint = "Follow `convexio-legacy-cleanup` to run a read-only audit for obsolete backwards-compatibility shims, legacy config/API aliases, dead code, stale feature flags, and unused helpers or scripts. Cross-check callers across read-only sibling repositories in `/workspace/.context/convexio/*` (and `/tmp/obsigio-ci-kit`) before recommending removal, emit `artifacts/legacy-cleanup-scorecard.json`, and file at most 3-5 deduped Forgejo issues (`agent:finding` + `agent:ready` for safe internal deletions; `agent:finding` + `needs-design` for external or contract compatibility changes) without editing repository code."
+
+[[cadences]]
+slug = "docs-sync"
+title = "Biweekly docs sync"
+discipline = "docs-sync"
+watermark = "git_path_date"
+watermark_config = { path = "docs" }
+soft_days = 14
+hard_days = 28
+harness = "codex"
+agent_identity = "obsigio-docs"
+sandbox_profile = "obsigio-coding-kata"
+prompt_hint = "Verify docs/index.md, docs/privacy.md, docs/support.md, README.md, and .ai-review.yaml match the live codebase and recent releases without adding extra doc files (keep doc count minimal per AGENTS.md)."
