@@ -15,13 +15,20 @@ grep -q "MIT License" LICENSE || {
   echo "error: LICENSE missing MIT License header" >&2
   exit 1
 }
-if [ -f ../../ops/ci-kit/scripts/check-doc-text.py ]; then
-  python3 ../../ops/ci-kit/scripts/check-doc-text.py --root . --paths README.md AGENTS.md docs --no-url-check
+ci_kit_scripts=""
+for candidate in ../../ops/ci-kit/scripts ../../../ops/ci-kit/scripts; do
+  if [ -d "$candidate" ]; then
+    ci_kit_scripts="$candidate"
+    break
+  fi
+done
+if [ -n "$ci_kit_scripts" ] && [ -f "$ci_kit_scripts/check-doc-text.py" ]; then
+  python3 "$ci_kit_scripts/check-doc-text.py" --root . --paths README.md AGENTS.md docs --no-url-check
 else
   python3 -c '
 import pathlib, re, sys
 bad_brand = re.compile(r"\\b(Lit[R]isk|Lit [R]isk|Quota[T]race)\\b")
-bad_path = re.compile(r"(?<![\\w$\":/])(/home/|/var/home/|/Users/|[A-Z]:\\\\\\\\)\\w")
+bad_path = re.compile(r"(?<![\\w$\\x22:/])(/home/|/var/home/|/Users/|[A-Z]:\\\\\\\\)\\w")
 errors = 0
 for target in [pathlib.Path("README.md"), pathlib.Path("AGENTS.md"), *sorted(pathlib.Path("docs").rglob("*.md"))]:
     if not target.is_file():
@@ -38,8 +45,8 @@ for target in [pathlib.Path("README.md"), pathlib.Path("AGENTS.md"), *sorted(pat
 sys.exit(1 if errors else 0)
 '
 fi
-if [ -f ../../ops/ci-kit/scripts/check-public-hygiene.sh ]; then
-  ../../ops/ci-kit/scripts/check-public-hygiene.sh --root . --license "MIT License" \
+if [ -n "$ci_kit_scripts" ] && [ -f "$ci_kit_scripts/check-public-hygiene.sh" ]; then
+  "$ci_kit_scripts/check-public-hygiene.sh" --root . --license "MIT License" \
     --exclude '^\\.forgejo/' \
     --exclude '^hk\\.pkl$' \
     --exclude '^PassageKit/Sources/PassStore/DemoStore\\.swift$'
@@ -58,9 +65,12 @@ if command -v gitleaks >/dev/null 2>&1; then
 else
   echo "note: gitleaks not installed; skipping secret scan" >&2
 fi
-if [ -f ../../ops/ci-kit/scripts/lint-forgejo-workflows.py ]; then
-  python3 ../../ops/ci-kit/scripts/lint-forgejo-workflows.py .forgejo/workflows
-fi
+for candidate in ../../ops/ci-kit/scripts/lint-forgejo-workflows.py ../../../ops/ci-kit/scripts/lint-forgejo-workflows.py; do
+  if [ -f "$candidate" ]; then
+    python3 "$candidate" .forgejo/workflows
+    break
+  fi
+done
 """
 
 [tasks.test]
