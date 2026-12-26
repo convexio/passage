@@ -73,6 +73,12 @@ jobs:
     if: needs.plan.outputs.skip_check != 'true'
     uses: ops/ci-kit/.forgejo/workflows/secrets.yaml@main
 
+  repo-check:
+    name: Repo Check
+    needs: [plan]
+    if: needs.plan.outputs.skip_check != 'true'
+    uses: ops/ci-kit/.forgejo/workflows/repo-check.yaml@v1
+
   macos:
     name: macOS & iOS Build/Test
     needs: [plan]
@@ -140,8 +146,8 @@ jobs:
 
   check:
     name: Check
-    needs: [plan, secrets, macos, cli]
-    if: always() && needs.plan.result == 'success' && (needs.secrets.result == 'success' || needs.secrets.result == 'skipped') && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && (needs.cli.result == 'success' || needs.cli.result == 'skipped')
+    needs: [plan, secrets, macos, cli, repo-check]
+    if: always() && needs.plan.result == 'success' && (needs.secrets.result == 'success' || needs.secrets.result == 'skipped') && (needs.repo-check.result == 'success' || needs.repo-check.result == 'skipped') && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && (needs.cli.result == 'success' || needs.cli.result == 'skipped')
     runs-on: ci-kata
     steps:
       - name: Record verified tree hint
