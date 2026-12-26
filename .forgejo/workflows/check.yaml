@@ -100,7 +100,7 @@ jobs:
     if: needs.plan.outputs.skip_check != 'true' && needs.plan.outputs.cli_changed == 'true'
     runs-on: ci-kata
     container:
-      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:main-2317@sha256:f97672a8ed161533145c21737b05c971c97c08304adccd0146c750f3b2b503da
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:1.5.2@sha256:b0eeb3429c215474de9700c3ed6bce3de29d0e165f39198ae49988f935f5ac39
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
