@@ -38,7 +38,7 @@ jobs:
       SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
 
@@ -93,7 +93,7 @@ jobs:
 
       - name: Trigger ops Renovate
         continue-on-error: true
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/dispatch-renovate@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/dispatch-renovate@main
         with:
           token: ${{ secrets.RENOVATE_TRIGGER_TOKEN }}
           project_label: passage-relay
