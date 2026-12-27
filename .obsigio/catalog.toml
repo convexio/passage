@@ -29,6 +29,7 @@ code_paths = [
   "Dockerfile.relay",
 ]
 disciplines = ["issue-delivery", "security-hardening", "architecture-review", "quality-perf"]
+sandbox_profile = "obsigio-coding-kata"
 verify_commands = [
   "mise run lint",
   "mise run test",
@@ -46,11 +47,14 @@ code_paths = [
   "Passage.xcodeproj/**",
 ]
 disciplines = ["issue-delivery", "security-hardening", "quality-perf"]
+sandbox_profile = "obsigio-coding-macos"
 verify_commands = [
+  "just test",
+  "just build",
+  "just build-mac",
   "mise run check:docs",
-  "mise run lint",
 ]
-notes = "Run just test and just build on macOS for Xcode/Swift PassageKit verification."
+notes = "Runs natively on Apple Silicon via `obsigio-coding-macos` (Xcode + iOS Simulator). Use `xcrun simctl io booted screenshot` for UI visual evidence."
 
 [[modules]]
 slug = "docs-and-release"
@@ -63,6 +67,7 @@ code_paths = [
   "README.md",
 ]
 disciplines = ["gold-standard-audit", "docs-sync"]
+sandbox_profile = "obsigio-coding-kata"
 verify_commands = [
   "mise run check:docs",
   "mise run lint",
