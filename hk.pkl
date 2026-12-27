@@ -1,6 +1,6 @@
-amends "https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/raw/branch/main/hk/base.pkl"
+amends "https://pkg.hf40.de/ops/ci-kit/raw/branch/main/hk/base.pkl"
 
-import "https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/raw/branch/main/hk/steps.pkl" as ci_steps
+import "https://pkg.hf40.de/ops/ci-kit/raw/branch/main/hk/steps.pkl" as ci_steps
 
 local cli_cargo_fmt = (ci_steps.cargo_fmt) {
   glob = List("cli/crates/**/*.rs", "cli/src/**/*.rs")

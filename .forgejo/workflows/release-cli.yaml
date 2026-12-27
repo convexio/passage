@@ -36,7 +36,7 @@ jobs:
       should_release: ${{ steps.resolve.outputs.should_release }}
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
 
@@ -91,7 +91,7 @@ jobs:
               push origin "refs/tags/${tag}"
           fi
 
-          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
           bash /tmp/forgejo-release-asset.sh ensure "$tag" "Passage CLI ${version}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -114,7 +114,7 @@ jobs:
       SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true"
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
 
@@ -164,7 +164,7 @@ jobs:
           done
 
           ls -lh dist/
-          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
           bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/passage-*.tar.xz
 
   build-macos:
@@ -178,7 +178,7 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
 
@@ -218,7 +218,7 @@ jobs:
           done
 
           ls -lh dist/
-          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
           bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/passage-*.tar.xz
 
   build-windows:
@@ -240,7 +240,7 @@ jobs:
       XWIN_ACCEPT_LICENSE: "1"
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
 
@@ -287,7 +287,7 @@ jobs:
           done
 
           ls -lh dist/
-          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
           bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/passage-*.zip
 
   publish:
@@ -299,7 +299,7 @@ jobs:
       image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/release-tools:1.5.4@sha256:66e47aef87cf55b4265baa9877b1fad3e22a7a48188427a24b808bc150214e94
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
 
@@ -312,7 +312,7 @@ jobs:
           HOMEBREW_TAP_SSH_KEY_B64: ${{ secrets.HOMEBREW_TAP_SSH_KEY_B64 }}
         run: |
           set -euo pipefail
-          curl -fsSL "${GITHUB_SERVER_URL%/}/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
+          curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
           rm -rf dist
           bash /tmp/forgejo-release-asset.sh download "$TAG" dist \
             "passage-${VERSION}-x86_64-unknown-linux-musl.tar.xz" \

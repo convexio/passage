@@ -33,7 +33,7 @@ jobs:
     runs-on: macos-arm64
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
           submodules: "true"

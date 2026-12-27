@@ -34,7 +34,7 @@ jobs:
     runs-on: macos-arm64
     steps:
       - name: Checkout repository
-        uses: https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/actions/git-checkout@main
+        uses: https://pkg.hf40.de/ops/ci-kit/actions/git-checkout@main
         with:
           token: ${{ github.token }}
           submodules: "true"
@@ -63,7 +63,7 @@ jobs:
           WORK_DIR="$(mktemp -d)"
           trap 'rm -rf "${WORK_DIR}"' EXIT
 
-          curl -fsSL "https://afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/ci-kit/raw/branch/main/scripts/macos-sign-apple.sh" \
+          curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/branch/main/scripts/macos-sign-apple.sh" \
             -o "${WORK_DIR}/macos-sign-apple.sh"
           # shellcheck source=/dev/null
           source "${WORK_DIR}/macos-sign-apple.sh"
