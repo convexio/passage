@@ -108,12 +108,14 @@ struct PassageApp: App {
             }
 
             MenuBarExtra(
-                "Passage", systemImage: "key.horizontal",
                 isInserted: Binding(get: { model.showMenuBarExtra }, set: { model.showMenuBarExtra = $0 })
             ) {
                 MenuBarQuickView()
                     .environment(model)
                     .environment(stores)
+            } label: {
+                Image(nsImage: PassageMenuBarIcon.image)
+                    .accessibilityLabel("Passage")
             }
             .menuBarExtraStyle(.window)
         #endif
