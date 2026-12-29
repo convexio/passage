@@ -25,6 +25,88 @@ struct MacSettingsView: View {
     }
 }
 
+/// Renders Passage's arched doorway and keyhole mark as a crisp macOS template menu-bar icon.
+@MainActor
+enum PassageMenuBarIcon {
+    static let image: NSImage = render()
+
+    private static func render() -> NSImage {
+        let canvas = NSSize(width: 18, height: 18)
+        let image = NSImage(size: canvas, flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            NSGraphicsContext.current?.shouldAntialias = true
+
+            // Map Passage's 1024x1024 Design/AppIcon.svg coordinates (outer arch y: 190...860)
+            // into a 14.5 pt optically-sized icon centered in the 18x18 pt menu-bar slot.
+            let scale: CGFloat = 14.5 / 670.0
+            let ox: CGFloat = 9.0 - 512.0 * scale
+            let oy: CGFloat = 1.75 - 190.0 * scale
+            func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+                NSPoint(x: ox + x * scale, y: oy + y * scale)
+            }
+
+            // Receding outer passage arch at 45% opacity.
+            let arch = NSBezierPath()
+            arch.move(to: pt(282, 860))
+            arch.line(to: pt(282, 430))
+            arch.appendArc(
+                withCenter: pt(512, 430),
+                radius: 230.0 * scale,
+                startAngle: 180,
+                endAngle: 360,
+                clockwise: false
+            )
+            arch.line(to: pt(742, 860))
+            arch.lineWidth = 46.0 * scale
+            NSColor.black.withAlphaComponent(0.45).setStroke()
+            arch.stroke()
+
+            // Solid arched doorway.
+            let door = NSBezierPath()
+            door.move(to: pt(352, 860))
+            door.line(to: pt(352, 440))
+            door.appendArc(
+                withCenter: pt(512, 440),
+                radius: 160.0 * scale,
+                startAngle: 180,
+                endAngle: 360,
+                clockwise: false
+            )
+            door.line(to: pt(672, 860))
+            door.close()
+            NSColor.black.setFill()
+            door.fill()
+
+            // Punch out the keyhole cleanly so circle and slot merge seamlessly.
+            ctx.saveGState()
+            ctx.setBlendMode(.clear)
+            let keyholeCenter = pt(512, 520)
+            let keyholeRadius = 70.0 * scale
+            let circleRect = NSRect(
+                x: keyholeCenter.x - keyholeRadius,
+                y: keyholeCenter.y - keyholeRadius,
+                width: keyholeRadius * 2,
+                height: keyholeRadius * 2
+            )
+            NSBezierPath(ovalIn: circleRect).fill()
+
+            let slot = NSBezierPath()
+            slot.move(to: pt(480, 560))
+            slot.line(to: pt(544, 560))
+            slot.line(to: pt(572, 712))
+            slot.line(to: pt(452, 712))
+            slot.close()
+            slot.fill()
+            ctx.restoreGState()
+
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Passage"
+        return image
+    }
+}
+
 /// Quick search & copy popover for the macOS menu bar icon.
 struct MenuBarQuickView: View {
     @Environment(AppModel.self) private var model
