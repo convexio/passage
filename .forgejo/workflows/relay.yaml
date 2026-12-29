@@ -23,7 +23,7 @@ jobs:
     name: Build & Publish passage-relay
     runs-on: ci-kata
     container:
-      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:1.6.3@sha256:bbfe3a3d34ef24917da9bb585d49ae076404a72d355fc72984067e1db0444770
+      image: afar-unnamed-tripping-matchbook-speech-finer.hf40.de/ops/rust-ci:1.6.4@sha256:91472d72a626aec314220facd4419b1c7056ccd2d2c8bd72324064e8f7da0451
     env:
       CI_CACHE_URL: http://ci-cache.forgejo-ci.svc.cluster.local:8080/passage
       CARGO_TERM_COLOR: never
