@@ -58,9 +58,9 @@ let package = Package(
         .library(name: "RemoteTransfer", targets: ["RemoteTransfer"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.0"),
-        .package(url: "https://github.com/apple/swift-nio-ssh.git", exact: "0.15.1"),
-        .package(url: "https://github.com/apple/swift-nio-transport-services.git", from: "1.28.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.106.1"),
+        .package(url: "https://github.com/apple/swift-nio-ssh.git", exact: "0.15.5"),
+        .package(url: "https://github.com/apple/swift-nio-transport-services.git", from: "1.28.1"),
     ],
     targets: [
         .target(name: "AgeCrypto"),
