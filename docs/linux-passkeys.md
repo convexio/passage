@@ -1,6 +1,16 @@
+---
+title: Linux Passkeys
+permalink: /linux-passkeys/
+---
+
 # Linux Passkeys (GNOME, Trivalent, Chrome, secureblue / Fedora Atomic)
 
 Passage stores WebAuthn ES256 passkeys as standard `age`-encrypted entries (`passkeys/<rp>/<user>.age`) using KeePassXC-compatible `KPEX_PASSKEY_*` fields, so passkeys created on iOS/macOS and Linux sync seamlessly through the same git repository.
+
+**Which mode should I pick?**
+- **Running `secureblue` with Trivalent's default `Block Extensions = ON` (or Firefox / `ssh -sk`)?** Use **Mode 1** (`rpm-ostree install` + `systemctl --user enable --now passage-fido.service`). Zero browser extensions required.
+- **Want `authenticatorAttachment: "platform"`, Conditional UI, or WebAuthn Signal APIs with zero root setup?** Use **Mode 2** (`passage browser install` + `browser-ext/` + `passage-agent.service`).
+- **Testing native `credentialsd` / XDG Credentials Portal integration?** Run `passage agent --dbus` (**Mode 3**). All three modes share the exact same passkey store and can be used side by side.
 
 On Linux desktop (including hardened **secureblue** and **Fedora Atomic** with SELinux enforcing), Passage provides three interoperable frontends backed by the same Rust passkey engine (`passage-passkey` + `passage-fido`):
 
@@ -101,6 +111,32 @@ Running `passage agent --dbus` exports both upstream D-Bus interfaces on `/org/f
 
 - `org.freedesktop.handler.portal.experimental.Credential` (`CreateCredential`, `GetCredential`)
 - `org.freedesktop.portal.experimental.Credential` (`CreateCredential`, `GetCredential` with async `org.freedesktop.portal.Request::Response` signals, plus all 9 WebAuthn client capability properties)
+
+---
+
+## Verification & Troubleshooting
+
+After installing the RPM and enabling `passage-fido.service`, verify the stack:
+
+```sh
+# 1. Confirm uhid kernel module is loaded and broker is active
+lsmod | grep -w uhid
+systemctl status passage-uhid-broker.service
+ls -la /run/passage-uhid/broker.sock
+
+# 2. Confirm user daemon is active and virtual FIDO2 hidraw device is tagged for your desktop session
+systemctl --user status passage-fido.service
+for d in /dev/hidraw*; do
+  udevadm info --query=property --name="$d" 2>/dev/null | grep -q ID_SECURITY_TOKEN=1 && echo "FIDO2 hidraw: $d"
+done
+
+# 3. Inspect synced passkeys in your store
+passage passkey ls
+```
+
+- **Broker active, but browser does not prompt for a security key:** Check `journalctl --user -u passage-fido.service` and confirm `/dev/hidraw*` has `ID_SECURITY_TOKEN=1` and a `uaccess` ACL for your logged-in graphical seat (`getfacl /dev/hidraw*`).
+- **Polkit prompt does not appear on GNOME:** Confirm `/usr/share/polkit-1/actions/de.convexio.passage.policy` (or `/etc/polkit-1/actions/de.convexio.passage.policy`) is present and `polkit.service` is running.
+- **Trivalent extension mode (Mode 2) cannot reach the agent:** Verify `systemctl --user status passage-agent.service`, `~/.config/trivalent/NativeMessagingHosts/de.convexio.passage.json` has the exact extension ID shown in `chrome://extensions`, and `~/.local/share/passage/passage-nmh` is executable (`data_home_t`).
 
 ---
 
