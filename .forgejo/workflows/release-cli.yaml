@@ -144,17 +144,21 @@ jobs:
           (
             cd cli
             CC_x86_64_unknown_linux_musl=musl-gcc \
-              cargo build --locked --release --target x86_64-unknown-linux-musl -p passage-cli
+              cargo build --locked --release --target x86_64-unknown-linux-musl -p passage-cli -p passage-fido
             RUSTC_WRAPPER="" \
-              cargo zigbuild --locked --release --target aarch64-unknown-linux-musl -p passage-cli
+              cargo zigbuild --locked --release --target aarch64-unknown-linux-musl -p passage-cli -p passage-fido
           )
 
           NATIVE_BIN="cli/target/x86_64-unknown-linux-musl/release/passage"
           for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
             stage="passage-${VERSION}-${target}"
             rm -rf "$stage"
-            mkdir -p "$stage/completions" "$stage/man"
+            mkdir -p "$stage/completions" "$stage/man" "$stage/packaging/linux" "$stage/browser-ext"
             cp "cli/target/${target}/release/passage" "$stage/passage"
+            cp "cli/target/${target}/release/passage-uhid-broker" "$stage/passage-uhid-broker"
+            cp "cli/target/${target}/release/passage-nmh" "$stage/passage-nmh"
+            cp cli/packaging/linux/* "$stage/packaging/linux/"
+            cp browser-ext/* "$stage/browser-ext/"
             cp LICENSE README.md "$stage/"
             "$NATIVE_BIN" completions bash > "$stage/completions/passage.bash"
             "$NATIVE_BIN" completions zsh > "$stage/completions/_passage"

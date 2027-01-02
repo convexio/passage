@@ -54,10 +54,10 @@ jobs:
               fetch --no-tags --depth=50 origin "${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}" 2>/dev/null; then
               changed="$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" 2>/dev/null || true)"
               if [ -n "$changed" ]; then
-                if ! printf '%s\n' "$changed" | grep -Evq '^(cli/|docs/|README\.md|AGENTS\.md|CLAUDE\.md|\.forgejo/CODEOWNERS)'; then
+                if ! printf '%s\n' "$changed" | grep -Evq '^(cli/|browser-ext/|hack/|docs/|README\.md|AGENTS\.md|CLAUDE\.md|\.forgejo/CODEOWNERS|\.forgejo/workflows/release-cli\.yaml)'; then
                   macos_changed="false"
                 fi
-                if ! printf '%s\n' "$changed" | grep -Eq '^(cli/|\.forgejo/workflows/)'; then
+                if ! printf '%s\n' "$changed" | grep -Eq '^(cli/|browser-ext/|hack/|\.forgejo/workflows/)'; then
                   cli_changed="false"
                 fi
               fi

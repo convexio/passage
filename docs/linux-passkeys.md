@@ -1,0 +1,91 @@
+# Linux Passkeys (GNOME, Trivalent, Chrome, secureblue / Fedora Atomic)
+
+Passage stores WebAuthn ES256 passkeys as standard `age`-encrypted entries (`passkeys/<rp>/<user>.age`) using KeePassXC-compatible `KPEX_PASSKEY_*` fields, so passkeys created on iOS/macOS and Linux sync seamlessly through the same git repository.
+
+On Linux desktop (including hardened **secureblue** and **Fedora Atomic** with SELinux enforcing), Passage provides three interoperable frontends backed by the same Rust passkey engine (`passage-passkey` + `passage-fido`):
+
+| Mode | Best For | Browser Extension Needed | Platform Passkeys & Conditional UI | Root / `/etc` Setup |
+| --- | --- | --- | --- | --- |
+| **1. Virtual FIDO2/CTAP2 over `/dev/uhid`** (`passage fido daemon` + `passage-uhid-broker`) | **Extensionless Trivalent** (`Block Extensions = ON`), Firefox, `ssh -sk` | None | Roaming FIDO2 security key | Yes (one-time `uhid` + broker service) |
+| **2. Native Messaging + MV3 Extension** (`passage agent` + `passage-nmh` + `browser-ext/`) | Full `authenticatorAttachment: "platform"`, Conditional UI, Signal API | Yes (pure JS, zero WASM/JIT) | Yes | None (100% user-space) |
+| **3. XDG Credentials Portal D-Bus** (`passage agent --dbus`) | Future native browser/portal integration (`credentialsd` / `org.freedesktop.portal.experimental.Credential`) | None once browser supports portal | Yes | Optional D-Bus/portal unit |
+
+All three frontends share the exact same encrypted store and metadata index (`$XDG_CACHE_HOME/passage/passkey-index-*.json`, mode `0600`) and delegate User Verification (UP/UV) on GNOME to **Polkit** (`de.convexio.passage.passkey.use` -> native GNOME Shell modal supporting `fprintd` fingerprint and password).
+
+> **Hardening tip for secureblue:** Because `trivalent_domain` can read `user_home_t` files, back your Linux age identity with `age-plugin-tpm` (TPM 2.0) or `age-plugin-yubikey` rather than an unencrypted `~/.passage/identities` key.
+
+---
+
+## Mode 1: Extensionless Trivalent via Hardened `/dev/uhid` Broker
+
+Instead of exposing raw `/dev/uhid` to the user session (which would allow injecting virtual keyboards/mice), Passage splits the privilege boundary:
+
+- **`passage-uhid-broker`** (locked-down root systemd service with `ProtectHome=yes`, `PrivateNetwork=yes`, `CapabilityBoundingSet=`, `DevicePolicy=closed`, `DeviceAllow=/dev/uhid rw`): hardcodes **only** the 34-byte FIDO Alliance (`0xF1D0`) HID report descriptor, creates the virtual HID device lazily when `passage fido daemon` connects to `/run/passage-uhid/broker.sock`, and destroys it on disconnect.
+- **`passage fido daemon`** (unprivileged `systemd --user` service): holds no `/dev/uhid` access; runs CTAP2.1/CTAPHID, GNOME Polkit UV, and `age` decryption.
+- **`systemd-udevd` (`fido_id`)** automatically tags the resulting `/dev/hidrawX` node (`usb_device_t`) with `ID_SECURITY_TOKEN=1` and `uaccess` — already permitted by Trivalent's `trivalent.te` SELinux policy with zero custom udev or SELinux rules.
+
+### Setup on secureblue / Fedora Atomic
+
+```sh
+# 1. Install binaries & host config (via run0 on secureblue)
+run0 install -m 0755 -D passage /usr/local/bin/passage
+run0 install -m 0755 -D passage-uhid-broker /usr/local/bin/passage-uhid-broker
+run0 install -m 0644 -D cli/packaging/linux/passage-uhid.conf /etc/modules-load.d/passage-uhid.conf
+run0 install -m 0644 -D cli/packaging/linux/passage-uhid-broker.service /etc/systemd/system/passage-uhid-broker.service
+run0 install -m 0644 -D cli/packaging/linux/de.convexio.passage.policy /etc/polkit-1/actions/de.convexio.passage.policy
+run0 restorecon -Fv /usr/local/bin/passage /usr/local/bin/passage-uhid-broker /etc/systemd/system/passage-uhid-broker.service
+
+# 2. Load uhid (not blacklisted in secureblue.conf) and start the broker
+run0 modprobe uhid
+run0 systemctl daemon-reload
+run0 systemctl enable --now passage-uhid-broker.service
+
+# 3. Install and enable the unprivileged user FIDO daemon
+passage fido install --passage-bin /usr/local/bin/passage
+systemctl --user daemon-reload
+systemctl --user enable --now passage-fido.service
+```
+
+For declarative bootc / BlueBuild images, see `cli/packaging/linux/Containerfile.secureblue`.
+
+---
+
+## Mode 2: Native Messaging + Pure-JS MV3 Extension (Trivalent / Chrome)
+
+If you want `authenticatorAttachment: "platform"`, Conditional UI, and Signal API updates with zero root changes:
+
+1. In Trivalent, disable `Block Extensions` under `chrome://settings/security` and restart (per-profile).
+2. Load `browser-ext/` (unpacked in Developer Mode with site access granted, or from Chrome Web Store to satisfy Trivalent's `ENFORCE_STRICT` verification). No JS JIT or WASM is required.
+3. Install the stateless `passage-nmh` bridge (`~/.local/share/passage/passage-nmh`, `data_home_t`, executable by Trivalent under default `trivalent_exec_flatpaks=true`) and manifest (`~/.config/trivalent/NativeMessagingHosts/de.convexio.passage.json`):
+
+```sh
+passage browser install --trivalent --extension-id <your-extension-id>
+systemctl --user daemon-reload
+systemctl --user enable --now passage-agent.service
+```
+
+`passage-nmh` relays 4-byte-LE length-prefixed JSON frames to `$XDG_RUNTIME_DIR/passage/agent.sock` (mode `0600`), which Trivalent's SELinux policy already permits connecting to without custom rules. All origin and `rpId` validation runs in trusted Rust code inside `passage agent`.
+
+For Flatpak Google Chrome (`com.google.Chrome`), pass `--flatpak` and grant only the single runtime socket path:
+
+```sh
+flatpak override --user --filesystem=xdg-run/passage:rw com.google.Chrome
+```
+
+---
+
+## Mode 3: `credentialsd` / XDG Credentials Portal D-Bus Backend
+
+Running `passage agent --dbus` exports both upstream D-Bus interfaces on `/org/freedesktop/portal/desktop` (default bus name `de.convexio.Passage.Credentials`, configurable via `--dbus-name`):
+
+- `org.freedesktop.handler.portal.experimental.Credential` (`CreateCredential`, `GetCredential`)
+- `org.freedesktop.portal.experimental.Credential` (`CreateCredential`, `GetCredential` with async `org.freedesktop.portal.Request::Response` signals, plus all 9 WebAuthn client capability properties)
+
+---
+
+## End-to-End VM Test Suites
+
+- `./hack/e2e/run-lima-e2e.sh` — Fedora Lima VM test for Option 1 (`/dev/uhid` + `python3-fido2`).
+- `./hack/e2e/run-secureblue-e2e.sh` — Real secureblue QEMU/KVM VM test (SELinux Enforcing, `run0`, zero AVC denials).
+- `./hack/e2e/run-lima-agent-portal-e2e.sh` — Fedora Lima VM test for Option 2 (`passage-nmh`), Option 3 (XDG Credentials Portal D-Bus), and 3-way cross-frontend interop.
+- `./hack/e2e/run-lima-trivalent-e2e.sh` — Real **Trivalent** browser WebAuthn E2E inside the Fedora Lima VM (both extensionless via `/dev/uhid` and with `browser-ext/` via `passage-nmh`).
