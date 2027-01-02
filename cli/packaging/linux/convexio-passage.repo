@@ -1,0 +1,7 @@
+[convexio-passage]
+name=Convexio Passage
+baseurl=https://dl.passage.convexio.de/rpm/stable
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://dl.passage.convexio.de/passage-packages.asc
