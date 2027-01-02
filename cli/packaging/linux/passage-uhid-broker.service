@@ -12,7 +12,7 @@
 [Unit]
 Description=Passage Hardened FIDO-only /dev/uhid Broker
 Documentation=https://github.com/convexio/passage
-After=systemd-udevd.service
+After=systemd-modules-load.service systemd-udevd.service
 
 [Service]
 Type=simple

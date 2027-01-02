@@ -26,6 +26,27 @@ Instead of exposing raw `/dev/uhid` to the user session (which would allow injec
 
 ### Setup on secureblue / Fedora Atomic
 
+#### Recommended: Zero-Dependency `.rpm` (`rpm-ostree install`)
+
+Every CLI release publishes static, zero-dependency `.rpm` (plus `.deb` and `.pkg.tar.zst`) packages containing `/usr/bin/{passage,passage-uhid-broker,passage-nmh}`, `/usr/lib/modules-load.d/passage-uhid.conf`, `/usr/lib/systemd/system/passage-uhid-broker.service`, `/usr/lib/systemd/system-preset/80-passage.preset`, `/usr/lib/systemd/user/{passage-fido,passage-agent}.service`, `/usr/share/polkit-1/actions/de.convexio.passage.policy`, `/usr/share/passage/browser-ext/`, shell completions, and manpages:
+
+```sh
+# 1. Layer the zero-dependency RPM onto secureblue / Fedora Atomic and reboot
+VERSION=0.4.0
+curl -fsSLO "https://github.com/convexio/passage/releases/download/cli-v${VERSION}/passage-${VERSION}-1.x86_64.rpm"
+run0 rpm-ostree install "./passage-${VERSION}-1.x86_64.rpm"
+systemctl reboot
+
+# 2. After reboot (uhid and passage-uhid-broker.service are enabled automatically via preset):
+systemctl --user enable --now passage-fido.service
+```
+
+To upgrade later, download the new `.rpm` and run `run0 rpm-ostree override replace` (or uninstall/install); to remove cleanly, run `run0 rpm-ostree uninstall passage`.
+
+On classic Fedora/RHEL, Debian/Ubuntu, or Arch Linux, install the matching release package directly (`sudo dnf install ./passage-*.rpm`, `sudo apt install ./passage_*.deb`, or `sudo pacman -U ./passage-*.pkg.tar.zst`) and run `sudo modprobe uhid && sudo systemctl enable --now passage-uhid-broker.service`.
+
+#### Manual Setup (Tarball / Source Build)
+
 ```sh
 # 1. Install binaries & host config (via run0 on secureblue)
 run0 install -m 0755 -D passage /usr/local/bin/passage

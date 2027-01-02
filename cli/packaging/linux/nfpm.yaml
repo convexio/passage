@@ -1,0 +1,83 @@
+name: passage
+arch: "${NFPM_ARCH}"
+platform: linux
+version: "${PASSAGE_VERSION}"
+release: "1"
+section: utils
+priority: optional
+maintainer: Convexio GmbH <support@convexio.de>
+description: Post-quantum age-backed password and passkey manager CLI with Linux FIDO2/CTAP2 /dev/uhid broker, Native Messaging bridge, and XDG Credentials Portal backend
+homepage: https://github.com/convexio/passage
+license: MIT
+contents:
+  - src: "${BIN_DIR}/passage"
+    dst: /usr/bin/passage
+    file_info:
+      mode: 0755
+  - src: "${BIN_DIR}/passage-uhid-broker"
+    dst: /usr/bin/passage-uhid-broker
+    file_info:
+      mode: 0755
+  - src: "${BIN_DIR}/passage-nmh"
+    dst: /usr/bin/passage-nmh
+    file_info:
+      mode: 0755
+  - src: cli/packaging/linux/passage-uhid.conf
+    dst: /usr/lib/modules-load.d/passage-uhid.conf
+    file_info:
+      mode: 0644
+  - src: "${STAGED_UNITS_DIR}/passage-uhid-broker.service"
+    dst: /usr/lib/systemd/system/passage-uhid-broker.service
+    file_info:
+      mode: 0644
+  - src: cli/packaging/linux/passage.preset
+    dst: /usr/lib/systemd/system-preset/80-passage.preset
+    file_info:
+      mode: 0644
+  - src: "${STAGED_UNITS_DIR}/passage-fido.service"
+    dst: /usr/lib/systemd/user/passage-fido.service
+    file_info:
+      mode: 0644
+  - src: "${STAGED_UNITS_DIR}/passage-agent.service"
+    dst: /usr/lib/systemd/user/passage-agent.service
+    file_info:
+      mode: 0644
+  - src: cli/packaging/linux/de.convexio.passage.policy
+    dst: /usr/share/polkit-1/actions/de.convexio.passage.policy
+    file_info:
+      mode: 0644
+  - src: "${STAGED_UNITS_DIR}/de.convexio.Passage.Credentials.service"
+    dst: /usr/share/dbus-1/services/de.convexio.Passage.Credentials.service
+    file_info:
+      mode: 0644
+  - src: cli/packaging/linux/passage-credentials.portal
+    dst: /usr/share/xdg-desktop-portal/portals/passage-credentials.portal
+    file_info:
+      mode: 0644
+  - src: browser-ext/
+    dst: /usr/share/passage/browser-ext
+    file_info:
+      mode: 0644
+  - src: "${COMPLETIONS_DIR}/passage.bash"
+    dst: /usr/share/bash-completion/completions/passage
+    file_info:
+      mode: 0644
+  - src: "${COMPLETIONS_DIR}/_passage"
+    dst: /usr/share/zsh/site-functions/_passage
+    file_info:
+      mode: 0644
+  - src: "${COMPLETIONS_DIR}/passage.fish"
+    dst: /usr/share/fish/vendor_completions.d/passage.fish
+    file_info:
+      mode: 0644
+  - src: "${MAN_DIR}/"
+    dst: /usr/share/man/man1
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/passage/LICENSE
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: cli/packaging/linux/postinstall.sh
+  preremove: cli/packaging/linux/preremove.sh

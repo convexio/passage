@@ -1,0 +1,3 @@
+# systemd-preset(5) for Passage hardened FIDO-only /dev/uhid broker activation on bootc / OSTree and package installs.
+# The broker opens /dev/uhid lazily only when a user session connects to /run/passage-uhid/broker.sock.
+enable passage-uhid-broker.service

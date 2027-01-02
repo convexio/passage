@@ -1671,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "passage-age"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "bech32",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "passage-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "arboard",
  "axum",
@@ -1734,7 +1734,7 @@ dependencies = [
 
 [[package]]
 name = "passage-fido"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "ciborium",
  "clap",
@@ -1753,7 +1753,7 @@ dependencies = [
 
 [[package]]
 name = "passage-passkey"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -1767,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "passage-protocol"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "passage-relay"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

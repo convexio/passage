@@ -10,7 +10,7 @@ On Apple devices keys live in the Secure Enclave and sync through git or a local
 brew install convexio/tap/passage
 ```
 
-Prebuilt static binaries for Linux (`musl`), macOS, and Windows are also published on [GitHub Releases](https://github.com/convexio/passage/releases).
+Prebuilt static binaries (`.tar.xz`, `.zip`) and native zero-dependency Linux packages (`.rpm` for `rpm-ostree install` / `dnf`, `.deb`, `.pkg.tar.zst`) are also published on [GitHub Releases](https://github.com/convexio/passage/releases). See [docs/linux-passkeys.md](docs/linux-passkeys.md) for `secureblue` / Fedora Atomic setup.
 
 ### Quick Start
 
