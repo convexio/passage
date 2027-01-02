@@ -1,0 +1,51 @@
+# Hardened FIDO-only /dev/uhid broker for Passage on Fedora Atomic / secureblue.
+# Install to: /etc/systemd/system/passage-uhid-broker.service
+#
+# Security boundaries:
+# - Zero access to $HOME, password stores, age identities, or network.
+# - Only allowed device node is /dev/uhid (rw).
+# - Hardcodes ONLY the FIDO Alliance (0xF1D0) HID report descriptor (cannot inject keyboards/mice).
+# - Exposes Unix socket at /run/passage-uhid/broker.sock.
+#   On multi-user hosts, restrict to a dedicated group (e.g. Group=passage-fido,
+#   RuntimeDirectoryMode=0750, --socket-mode 0660).
+
+[Unit]
+Description=Passage Hardened FIDO-only /dev/uhid Broker
+Documentation=https://github.com/convexio/passage
+After=systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/passage-uhid-broker --socket /run/passage-uhid/broker.sock --socket-mode 0666
+RuntimeDirectory=passage-uhid
+RuntimeDirectoryMode=0755
+UMask=0000
+Restart=on-failure
+RestartSec=2
+
+# Systemd sandboxing (aligned with secureblue hardening)
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+DevicePolicy=closed
+DeviceAllow=/dev/uhid rw
+
+[Install]
+WantedBy=multi-user.target

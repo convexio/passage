@@ -1,0 +1,18 @@
+[package]
+name = "passage-passkey"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "KeePassXC-compatible ES256 WebAuthn passkey storage, CBOR encoding, and metadata index for Passage"
+
+[dependencies]
+base64 = { workspace = true }
+p256 = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }

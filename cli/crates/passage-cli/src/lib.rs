@@ -97,6 +97,8 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
         Commands::Init { classic, no_git, recovery } => store::cmd_init(&config, classic, no_git, recovery),
         Commands::Ask(args) => remote::cmd_ask(&config, args),
         Commands::Pair(args) => remote::cmd_pair(&config, args),
+        Commands::Passkey { action } => commands::fido::cmd_passkey(&config, action),
+        Commands::Fido { action } => commands::fido::cmd_fido(&config, action),
         Commands::Stores { .. }
         | Commands::Completions { .. }
         | Commands::Complete { .. }

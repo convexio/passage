@@ -1,0 +1,13 @@
+# Lima VM template for Fedora E2E testing of Passage virtual FIDO2 (/dev/uhid)
+minimumLimaVersion: 2.0.0
+
+base:
+  - template:_images/fedora-45
+
+cpus: 2
+memory: 2GiB
+disk: 16GiB
+
+containerd:
+  system: false
+  user: false

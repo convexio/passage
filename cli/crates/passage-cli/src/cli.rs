@@ -151,6 +151,18 @@ pub enum Commands {
     /// Pair this machine with the Passage app via two-way QR key exchange
     Pair(PairArgs),
 
+    /// Inspect and index WebAuthn passkeys stored in the password store
+    Passkey {
+        #[command(subcommand)]
+        action: Option<PasskeyCommand>,
+    },
+
+    /// Virtual FIDO2/CTAP2 passkey authenticator daemon for Linux (Trivalent / Chrome via /dev/uhid)
+    Fido {
+        #[command(subcommand)]
+        action: FidoCommand,
+    },
+
     /// Generate shell completions
     Completions {
         /// Target shell
@@ -499,6 +511,91 @@ pub struct AuditArgs {
     pub fail_on: Option<AuditSeverityArg>,
 }
 
+#[derive(Debug, Subcommand)]
+pub enum PasskeyCommand {
+    /// List passkeys stored in the password store
+    #[command(visible_alias = "list")]
+    Ls {
+        /// Output machine-readable JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+    /// Rebuild the local public-metadata passkey index cache
+    Index {
+        /// Scan every entry in the store even when hardware plugin identities are configured
+        #[arg(long = "all")]
+        all: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum FidoUvMode {
+    /// Native GNOME Polkit authentication prompt (`fprintd` fingerprint or password)
+    Polkit,
+    /// Custom external verification command (`--uv-cmd`)
+    Command,
+    /// Automatically approve requests (for automated E2E testing only)
+    Auto,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FidoCommand {
+    /// Run the virtual CTAP2 passkey authenticator daemon
+    Daemon(FidoDaemonArgs),
+    /// Install the systemd --user unit and print Fedora Atomic / secureblue host setup instructions
+    Install(FidoInstallArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct FidoDaemonArgs {
+    /// Path to the hardened `passage-uhid-broker` Unix socket
+    #[arg(long = "broker-socket", default_value = "/run/passage-uhid/broker.sock")]
+    pub broker_socket: std::path::PathBuf,
+
+    /// Open `/dev/uhid` directly instead of connecting to `passage-uhid-broker`
+    #[arg(long = "direct-uhid")]
+    pub direct_uhid: bool,
+
+    /// Linux `/dev/uhid` device path (used with `--direct-uhid`)
+    #[arg(long = "uhid-path", default_value = "/dev/uhid")]
+    pub uhid_path: std::path::PathBuf,
+
+    /// User verification mode
+    #[arg(long = "uv", value_enum, default_value_t = FidoUvMode::Polkit)]
+    pub uv: FidoUvMode,
+
+    /// Polkit action ID for `--uv polkit`
+    #[arg(long = "polkit-action", default_value = "de.convexio.passage.passkey.use")]
+    pub polkit_action: String,
+
+    /// Disable desktop context notifications (`notify-send`) before Polkit prompts
+    #[arg(long = "no-notify")]
+    pub no_notify: bool,
+
+    /// External command executed for `--uv command` (receives PASSAGE_FIDO_* env vars)
+    #[arg(long = "uv-cmd")]
+    pub uv_cmd: Option<String>,
+
+    /// Automatically run `git push` after saving a newly registered passkey
+    #[arg(long = "auto-push")]
+    pub auto_push: bool,
+
+    /// Custom passkey metadata index file path
+    #[arg(long = "index-file")]
+    pub index_file: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct FidoInstallArgs {
+    /// Print system files (`/etc/modules-load.d`, systemd service, Polkit policy) without writing user unit
+    #[arg(long = "print-system")]
+    pub print_system: bool,
+
+    /// Path to the `passage` binary embedded in the user systemd unit (defaults to current executable)
+    #[arg(long = "passage-bin")]
+    pub passage_bin: Option<std::path::PathBuf>,
+}
+
 const KNOWN_SUBCOMMANDS: &[&str] = &[
     "show",
     "ls",
@@ -527,6 +624,8 @@ const KNOWN_SUBCOMMANDS: &[&str] = &[
     "init",
     "ask",
     "pair",
+    "passkey",
+    "fido",
     "completions",
     "version",
     "help",

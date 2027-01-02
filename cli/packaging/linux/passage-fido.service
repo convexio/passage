@@ -1,0 +1,16 @@
+# Unprivileged user-session CTAP2 passkey authenticator daemon for Passage.
+# Install to: ~/.config/systemd/user/passage-fido.service
+# Enable with: systemctl --user daemon-reload && systemctl --user enable --now passage-fido.service
+
+[Unit]
+Description=Passage Virtual FIDO2/CTAP2 Passkey Authenticator
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/passage fido daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
