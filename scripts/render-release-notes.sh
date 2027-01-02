@@ -46,21 +46,29 @@ ${section}
 
 ### Install & Verify
 
-**secureblue / Fedora Atomic (zero-dependency \`.rpm\`):**
+**secureblue / Fedora Atomic (GPG-signed RPM repo — automatic updates via \`ujust update\` / \`rpm-ostree upgrade\`):**
 \`\`\`sh
-curl -fsSLO "${BASE_URL}/passage-${VERSION}-1.x86_64.rpm"
-curl -fsSLO "${BASE_URL}/SHA256SUMS"
-sha256sum --ignore-missing -c SHA256SUMS
-run0 rpm-ostree install "./passage-${VERSION}-1.x86_64.rpm"
+run0 curl -fsSL https://dl.passage.convexio.de/passage.repo -o /etc/yum.repos.d/convexio-passage.repo
+run0 rpm-ostree install passage
 systemctl reboot
 # After reboot (uhid and passage-uhid-broker.service start automatically via preset):
 systemctl --user enable --now passage-fido.service
 \`\`\`
 
-**Fedora / RHEL, Debian / Ubuntu, Arch Linux:**
-- RPM: \`sudo dnf install ./passage-${VERSION}-1.x86_64.rpm\` (or \`.aarch64.rpm\`)
-- DEB: \`sudo apt install ./passage_${VERSION}-1_amd64.deb\` (or \`_arm64.deb\`)
-- Arch: \`sudo pacman -U ./passage-${VERSION}-1-x86_64.pkg.tar.zst\` (or \`-aarch64.pkg.tar.zst\`)
+**Fedora / RHEL (GPG-signed RPM repo):**
+\`\`\`sh
+sudo curl -fsSL https://dl.passage.convexio.de/passage.repo -o /etc/yum.repos.d/convexio-passage.repo
+sudo dnf install -y passage
+\`\`\`
+
+**Debian / Ubuntu (GPG-signed APT repo):**
+\`\`\`sh
+curl -fsSL https://dl.passage.convexio.de/passage-packages.asc | sudo gpg --dearmor -o /usr/share/keyrings/convexio-passage.gpg
+echo "deb [signed-by=/usr/share/keyrings/convexio-passage.gpg] https://dl.passage.convexio.de/apt stable main" | sudo tee /etc/apt/sources.list.d/convexio-passage.list
+sudo apt-get update && sudo apt-get install -y passage
+\`\`\`
+
+**Arch Linux:** \`sudo pacman -U "${BASE_URL}/passage-${VERSION}-1-x86_64.pkg.tar.zst"\` (or \`-aarch64.pkg.tar.zst\`)
 
 **macOS / Linux (Homebrew):**
 \`\`\`sh

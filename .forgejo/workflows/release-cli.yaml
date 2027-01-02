@@ -125,6 +125,7 @@ jobs:
           TAG: ${{ needs.ensure-release.outputs.tag }}
           VERSION: ${{ needs.ensure-release.outputs.version }}
           REPO_TOKEN: ${{ github.token }}
+          PACKAGE_SIGNING_KEY_B64: ${{ secrets.PACKAGE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           mkdir -p "$CARGO_HOME" /tmp/zig /tmp/zigbuild /tmp/nfpm dist
@@ -140,6 +141,15 @@ jobs:
           echo "${NFPM_SHA256}  /tmp/nfpm.tar.gz" | sha256sum -c -
           tar -xzf /tmp/nfpm.tar.gz -C /tmp/nfpm nfpm
           chmod 0755 /tmp/nfpm/nfpm
+
+          rpm_key_dir="$(mktemp -d)"
+          trap 'rm -rf "$rpm_key_dir"' EXIT
+          rpm_key_file=""
+          if [ -n "${PACKAGE_SIGNING_KEY_B64:-}" ]; then
+            printf '%s' "$PACKAGE_SIGNING_KEY_B64" | base64 -d > "$rpm_key_dir/package.key"
+            chmod 0600 "$rpm_key_dir/package.key"
+            rpm_key_file="$rpm_key_dir/package.key"
+          fi
 
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
           curl -fsSL -o /tmp/zig.whl "$ZIG_WHEEL"
@@ -179,6 +189,7 @@ jobs:
             tar -cJf "dist/${stage}.tar.xz" "$stage"
             PASSAGE_VERSION="$VERSION" \
               NFPM_ARCH="$nfpm_arch" \
+              NFPM_RPM_KEY_FILE="$rpm_key_file" \
               BIN_DIR="$PWD/cli/target/${target}/release" \
               COMPLETIONS_DIR="$PWD/$stage/completions" \
               MAN_DIR="$PWD/$stage/man" \
@@ -330,17 +341,23 @@ jobs:
         with:
           token: ${{ github.token }}
 
-      - name: Generate SHA256SUMS, mirror to GitHub Release, and update Homebrew tap
+      - name: Generate SHA256SUMS, publish dl.passage.convexio.de RPM/APT repos, mirror to GitHub Release, and update Homebrew tap
         env:
           TAG: ${{ needs.ensure-release.outputs.tag }}
           VERSION: ${{ needs.ensure-release.outputs.version }}
           REPO_TOKEN: ${{ github.token }}
           GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           HOMEBREW_TAP_SSH_KEY_B64: ${{ secrets.HOMEBREW_TAP_SSH_KEY_B64 }}
+          PACKAGE_SIGNING_KEY_B64: ${{ secrets.PACKAGE_SIGNING_KEY }}
+          RCLONE_S3_PROVIDER: Other
+          RCLONE_S3_ENDPOINT: https://fsn1.your-objectstorage.com
+          RCLONE_S3_REGION: fsn1
+          RCLONE_S3_ACCESS_KEY_ID: ${{ secrets.RELEASE_S3_ACCESS_KEY_ID }}
+          RCLONE_S3_SECRET_ACCESS_KEY: ${{ secrets.RELEASE_S3_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
           curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
-          rm -rf dist
+          rm -rf dist .repos
           bash /tmp/forgejo-release-asset.sh download "$TAG" dist \
             "passage-${VERSION}-x86_64-unknown-linux-musl.tar.xz" \
             "passage-${VERSION}-aarch64-unknown-linux-musl.tar.xz" \
@@ -358,6 +375,51 @@ jobs:
           (cd dist && sha256sum passage-* passage_* > SHA256SUMS)
           cat dist/SHA256SUMS
           bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/SHA256SUMS
+
+          if [ -n "${RCLONE_S3_ACCESS_KEY_ID:-}" ] && [ -n "${RCLONE_S3_SECRET_ACCESS_KEY:-}" ] && [ -n "${PACKAGE_SIGNING_KEY_B64:-}" ]; then
+            key_dir="$(mktemp -d)"
+            trap 'rm -rf "$key_dir"' EXIT
+            printf '%s' "$PACKAGE_SIGNING_KEY_B64" | base64 -d > "$key_dir/package.key"
+            chmod 0600 "$key_dir/package.key"
+
+            GPG_KEY_FILE="$key_dir/package.key" bash scripts/publish-linux-repos.sh dist .repos
+
+            python3 - "$VERSION" "$GITHUB_SHA" > dist/latest.json <<'PY'
+          import json, os, sys
+          version, commit = sys.argv[1], sys.argv[2]
+          files = sorted(f for f in os.listdir("dist") if f != "latest.json")
+          print(json.dumps({
+              "product": "passage",
+              "version": version,
+              "commit": commit,
+              "base_url": f"https://dl.passage.convexio.de/releases/{version}",
+              "files": files,
+          }, indent=2))
+          PY
+
+            bucket=":s3:passage-releases/dl"
+            rclone copy --config /dev/null dist "${bucket}/releases/${VERSION}"
+            rclone copyto --config /dev/null dist/latest.json "${bucket}/releases/latest.json"
+            rclone copyto --config /dev/null .repos/passage-packages.asc "${bucket}/passage-packages.asc"
+            rclone copyto --config /dev/null .repos/passage.repo "${bucket}/passage.repo"
+            rclone copy --config /dev/null .repos/apt/pool/stable "${bucket}/apt/pool/stable"
+            rclone sync --config /dev/null .repos/apt/dists/stable "${bucket}/apt/dists/stable"
+            rclone sync --config /dev/null .repos/apt/pool/stable "${bucket}/apt/pool/stable"
+            rclone copy --config /dev/null --include '*.rpm' .repos/rpm/stable "${bucket}/rpm/stable"
+            rclone sync --config /dev/null .repos/rpm/stable "${bucket}/rpm/stable"
+
+            # Verify live dl.passage.convexio.de endpoints
+            curl -fsSL --retry 12 --retry-delay 5 --retry-all-errors "https://dl.passage.convexio.de/passage-packages.asc" | grep -q "BEGIN PGP PUBLIC KEY BLOCK"
+            curl -fsSL --retry 12 --retry-delay 5 --retry-all-errors "https://dl.passage.convexio.de/passage.repo" | grep -q "dl.passage.convexio.de/rpm/stable"
+            curl -fsSL --retry 12 --retry-delay 5 --retry-all-errors "https://dl.passage.convexio.de/rpm/stable/repodata/repomd.xml" >/dev/null
+            curl -fsSL --retry 12 --retry-delay 5 --retry-all-errors "https://dl.passage.convexio.de/rpm/stable/repodata/repomd.xml.asc" | grep -q "BEGIN PGP SIGNATURE"
+            curl -fsSL --retry 12 --retry-delay 5 --retry-all-errors "https://dl.passage.convexio.de/apt/dists/stable/InRelease" | grep -q "BEGIN PGP SIGNED MESSAGE"
+            curl -fsSL --retry 12 --retry-delay 5 --retry-all-errors "https://dl.passage.convexio.de/apt/dists/stable/main/binary-amd64/Packages" | grep -qx "Package: passage"
+            echo "Verified signed RPM and APT repositories live on https://dl.passage.convexio.de/"
+            rm -f dist/latest.json
+          else
+            echo "S3/GPG release secrets not configured; skipping dl.passage.convexio.de RPM/APT repo publish."
+          fi
 
           RELEASE_TITLE="Passage ${VERSION} — CLI & Linux Passkeys"
           bash scripts/render-release-notes.sh "$TAG" > /tmp/RELEASE_NOTES.md

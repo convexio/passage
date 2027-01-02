@@ -76,6 +76,13 @@ for packager in $PACKAGERS; do
     -e "s|\${COMPLETIONS_DIR}|${COMPLETIONS_DIR}|g" \
     -e "s|\${MAN_DIR}|${MAN_DIR}|g" \
     cli/packaging/linux/nfpm.yaml >"$tmp_cfg"
+  if [ "$packager" = "rpm" ] && [ -n "${NFPM_RPM_KEY_FILE:-}" ]; then
+    {
+      printf 'rpm:\n'
+      printf '  signature:\n'
+      printf '    key_file: "%s"\n' "$NFPM_RPM_KEY_FILE"
+    } >>"$tmp_cfg"
+  fi
   nfpm package --config "$tmp_cfg" --packager "$packager" --target "$OUT_DIR"
 done
 

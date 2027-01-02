@@ -36,24 +36,39 @@ Instead of exposing raw `/dev/uhid` to the user session (which would allow injec
 
 ### Setup on secureblue / Fedora Atomic
 
-#### Recommended: Zero-Dependency `.rpm` (`rpm-ostree install`)
+#### Recommended: GPG-Signed RPM Repo (`dl.passage.convexio.de` + `rpm-ostree install`)
 
-Every CLI release publishes static, zero-dependency `.rpm` (plus `.deb` and `.pkg.tar.zst`) packages containing `/usr/bin/{passage,passage-uhid-broker,passage-nmh}`, `/usr/lib/modules-load.d/passage-uhid.conf`, `/usr/lib/systemd/system/passage-uhid-broker.service`, `/usr/lib/systemd/system-preset/80-passage.preset`, `/usr/lib/systemd/user/{passage-fido,passage-agent}.service`, `/usr/share/polkit-1/actions/de.convexio.passage.policy`, `/usr/share/passage/browser-ext/`, shell completions, and manpages:
+Every CLI release publishes static, zero-dependency, GPG-signed `.rpm` and `.deb` packages to `https://dl.passage.convexio.de/` (with `gpgcheck=1` and `repo_gpgcheck=1`, key fingerprint `D392 65DB D066 01B9 7924 DC42 E036 7D92 DF58 D774`), containing `/usr/bin/{passage,passage-uhid-broker,passage-nmh}`, `/usr/lib/modules-load.d/passage-uhid.conf`, `/usr/lib/systemd/system/passage-uhid-broker.service`, `/usr/lib/systemd/system-preset/80-passage.preset`, `/usr/lib/systemd/user/{passage-fido,passage-agent}.service`, `/usr/share/polkit-1/actions/de.convexio.passage.policy`, `/usr/share/passage/browser-ext/`, shell completions, and manpages:
 
 ```sh
-# 1. Layer the zero-dependency RPM onto secureblue / Fedora Atomic and reboot
-VERSION=0.4.0
-curl -fsSLO "https://github.com/convexio/passage/releases/download/cli-v${VERSION}/passage-${VERSION}-1.x86_64.rpm"
-run0 rpm-ostree install "./passage-${VERSION}-1.x86_64.rpm"
+# 1. Add the GPG-signed RPM repo and layer passage onto secureblue / Fedora Atomic
+run0 curl -fsSL https://dl.passage.convexio.de/passage.repo -o /etc/yum.repos.d/convexio-passage.repo
+run0 rpm-ostree install passage
 systemctl reboot
 
 # 2. After reboot (uhid and passage-uhid-broker.service are enabled automatically via preset):
 systemctl --user enable --now passage-fido.service
 ```
 
-To upgrade later, download the new `.rpm` and run `run0 rpm-ostree override replace` (or uninstall/install); to remove cleanly, run `run0 rpm-ostree uninstall passage`.
+Future Passage releases are pulled automatically by `ujust update` / `rpm-ostree upgrade` with full OpenPGP package and repository metadata verification. To remove cleanly, run `run0 rpm-ostree uninstall passage`.
 
-On classic Fedora/RHEL, Debian/Ubuntu, or Arch Linux, install the matching release package directly (`sudo dnf install ./passage-*.rpm`, `sudo apt install ./passage_*.deb`, or `sudo pacman -U ./passage-*.pkg.tar.zst`) and run `sudo modprobe uhid && sudo systemctl enable --now passage-uhid-broker.service`.
+On classic Fedora/RHEL, Debian/Ubuntu, or Arch Linux:
+
+```sh
+# Fedora / RHEL
+sudo curl -fsSL https://dl.passage.convexio.de/passage.repo -o /etc/yum.repos.d/convexio-passage.repo
+sudo dnf install -y passage
+sudo modprobe uhid && sudo systemctl enable --now passage-uhid-broker.service
+
+# Debian / Ubuntu
+curl -fsSL https://dl.passage.convexio.de/passage-packages.asc | sudo gpg --dearmor -o /usr/share/keyrings/convexio-passage.gpg
+echo "deb [signed-by=/usr/share/keyrings/convexio-passage.gpg] https://dl.passage.convexio.de/apt stable main" | sudo tee /etc/apt/sources.list.d/convexio-passage.list
+sudo apt-get update && sudo apt-get install -y passage
+sudo modprobe uhid && sudo systemctl enable --now passage-uhid-broker.service
+
+# Arch Linux (download .pkg.tar.zst from GitHub Releases)
+sudo pacman -U ./passage-*.pkg.tar.zst
+```
 
 #### Manual Setup (Tarball / Source Build)
 
