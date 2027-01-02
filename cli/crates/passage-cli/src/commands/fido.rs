@@ -8,12 +8,13 @@ use std::time::UNIX_EPOCH;
 use passage_fido::FidoError;
 use passage_fido::ctap2::{Ctap2Authenticator, PasskeyBackend};
 use passage_fido::uv::{AutoApproveVerifier, CommandVerifier, PolkitVerifier, UserVerifier, VerificationOutcome, VerificationRequest};
+use passage_fido::webauthn::{WebAuthnError, WebAuthnService, WebAuthnStore};
 use passage_passkey::Passkey;
 use passage_passkey::index::{PasskeyIndex, PasskeyIndexEntry, default_index_path};
 use walkdir::WalkDir;
 use zeroize::Zeroize;
 
-use crate::cli::{FidoCommand, FidoDaemonArgs, FidoInstallArgs, FidoUvMode, PasskeyCommand};
+use crate::cli::{AgentArgs, BrowserCommand, BrowserInstallArgs, FidoCommand, FidoDaemonArgs, FidoInstallArgs, FidoUvMode, PasskeyCommand};
 use crate::config::{CliError, Config, Result, home_dir, set_mode_700};
 use crate::crypto::{decrypt_file_with, encrypt_to_file, has_plugin_identity, load_identities};
 use crate::git;
@@ -159,6 +160,42 @@ impl PasskeyBackend for StorePasskeyBackend {
     }
 }
 
+impl WebAuthnStore for StorePasskeyBackend {
+    fn list_public(&mut self, rp_id: &str) -> std::result::Result<Vec<PasskeyIndexEntry>, WebAuthnError> {
+        self.refresh_index().map_err(|e| WebAuthnError::NotAllowedError(e.to_string()))?;
+        Ok(self.index.find_by_rp(rp_id, &[]).into_iter().cloned().collect())
+    }
+
+    fn total_passkeys(&mut self) -> std::result::Result<usize, WebAuthnError> {
+        self.refresh_index().map_err(|e| WebAuthnError::NotAllowedError(e.to_string()))?;
+        Ok(self.index.passkeys.values().filter(|e| !self.index.is_stale(&e.credential_id_b64)).count())
+    }
+
+    fn signal_unknown(&mut self, rp_id: &str, credential_id: &[u8]) -> std::result::Result<(), WebAuthnError> {
+        let _ = self.refresh_index();
+        if self.index.mark_unknown(rp_id, credential_id) {
+            self.index.save(&self.index_path).map_err(|e| WebAuthnError::NotAllowedError(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn signal_all_accepted(&mut self, rp_id: &str, user_handle: &[u8], accepted: &[Vec<u8>]) -> std::result::Result<(), WebAuthnError> {
+        let _ = self.refresh_index();
+        if self.index.mark_accepted(rp_id, user_handle, accepted) {
+            self.index.save(&self.index_path).map_err(|e| WebAuthnError::NotAllowedError(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn signal_current_user_details(&mut self, rp_id: &str, user_handle: &[u8], new_name: &str) -> std::result::Result<(), WebAuthnError> {
+        let _ = self.refresh_index();
+        if self.index.rename_user(rp_id, user_handle, new_name) {
+            self.index.save(&self.index_path).map_err(|e| WebAuthnError::NotAllowedError(e.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
 enum RuntimeVerifier {
     Polkit(PolkitVerifier),
     Command(CommandVerifier),
@@ -210,6 +247,192 @@ pub fn cmd_fido(config: &Config, action: FidoCommand) -> Result<()> {
     }
 }
 
+pub fn cmd_agent(config: &Config, args: AgentArgs) -> Result<()> {
+    #[cfg(not(unix))]
+    {
+        let _ = (config, args);
+        return Err(CliError::msg("Error: `passage agent` is only supported on Unix systems."));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::sync::{Arc, Mutex};
+
+        if args.no_socket && !args.dbus {
+            return Err(CliError::msg("Error: at least one listener (Unix socket or --dbus) must be enabled."));
+        }
+
+        let mut backend = StorePasskeyBackend::open(config.clone(), args.index_file, args.auto_push, false)?;
+        let _ = backend.refresh_index();
+        let verifier = build_verifier(args.uv, args.polkit_action, args.no_notify, args.uv_cmd)?;
+        let service = Arc::new(Mutex::new(WebAuthnService::new(backend, verifier)));
+
+        let socket_path = args.socket.unwrap_or_else(passage_fido::agent_socket::default_agent_socket_path);
+
+        if args.dbus {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| CliError::msg(format!("Error: failed to start async runtime: {e}")))?;
+
+            let sock_handle = if !args.no_socket {
+                let svc_c = Arc::clone(&service);
+                let sp = socket_path.clone();
+                Some(std::thread::spawn(move || {
+                    if let Err(e) = passage_fido::agent_socket::serve_agent_socket(&sp, svc_c) {
+                        eprintln!("passage agent socket error: {e}");
+                    }
+                }))
+            } else {
+                None
+            };
+
+            rt.block_on(async move {
+                let _conn = passage_fido::portal::start_portal_service(&args.dbus_name, service)
+                    .await
+                    .map_err(|e| CliError::msg(format!("Error: failed to start D-Bus credentials portal '{}': {e}", args.dbus_name)))?;
+                eprintln!("passage agent D-Bus portal active on {}", args.dbus_name);
+                if !args.no_socket {
+                    eprintln!("passage agent Unix socket listening on {}", socket_path.display());
+                }
+                let _ = tokio::signal::ctrl_c().await;
+                Ok::<(), CliError>(())
+            })?;
+            drop(sock_handle);
+            return Ok(());
+        }
+
+        eprintln!("passage agent Unix socket listening on {}", socket_path.display());
+        passage_fido::agent_socket::serve_agent_socket(&socket_path, service)?;
+        Ok(())
+    }
+}
+
+pub fn cmd_browser(action: BrowserCommand) -> Result<()> {
+    match action {
+        BrowserCommand::Install(args) => cmd_browser_install(args),
+    }
+}
+
+fn cmd_browser_install(args: BrowserInstallArgs) -> Result<()> {
+    let any_target = args.trivalent || args.chrome || args.chromium || args.flatpak;
+    let install_trivalent = args.trivalent || !any_target;
+    let home = home_dir();
+
+    let src_nmh = args.nmh_bin.or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("passage-nmh"))).filter(|p| p.is_file()));
+
+    // Install into `~/.local/share/passage/passage-nmh` (`data_home_t`), which Trivalent's SELinux
+    // policy (`trivalent_exec_flatpaks=true` default) already permits executing!
+    let data_home = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    let nmh_dir = data_home.join("passage");
+    fs::create_dir_all(&nmh_dir)?;
+    let _ = set_mode_700(&nmh_dir);
+    let installed_nmh = nmh_dir.join("passage-nmh");
+
+    if let Some(src) = src_nmh {
+        fs::copy(&src, &installed_nmh)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&installed_nmh, fs::Permissions::from_mode(0o755))?;
+        }
+        println!("Installed Native Messaging bridge: {}", installed_nmh.display());
+    } else {
+        println!("Note: `passage-nmh` binary not found next to `passage`; copy it to {} before using the extension.", installed_nmh.display());
+    }
+
+    let allowed_origins: Vec<String> = args
+        .extension_ids
+        .iter()
+        .map(|id| {
+            let trimmed = id.trim().trim_end_matches('/');
+            if trimmed.starts_with("chrome-extension://") { format!("{trimmed}/") } else { format!("chrome-extension://{trimmed}/") }
+        })
+        .collect();
+
+    let write_manifest = |dir: PathBuf, binary_path: &Path| -> Result<()> {
+        fs::create_dir_all(&dir)?;
+        let manifest_path = dir.join("de.convexio.passage.json");
+        let manifest = serde_json::json!({
+            "name": "de.convexio.passage",
+            "description": "Passage WebAuthn Passkey Native Messaging Bridge",
+            "path": binary_path.to_string_lossy(),
+            "type": "stdio",
+            "allowed_origins": allowed_origins,
+        });
+        let body = serde_json::to_string_pretty(&manifest).map_err(|e| CliError::msg(e.to_string()))?;
+        fs::write(&manifest_path, format!("{body}\n"))?;
+        println!("Wrote Native Messaging manifest: {}", manifest_path.display());
+        Ok(())
+    };
+
+    let cfg_home = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+
+    if install_trivalent {
+        write_manifest(cfg_home.join("trivalent/NativeMessagingHosts"), &installed_nmh)?;
+    }
+    if args.chrome {
+        write_manifest(cfg_home.join("google-chrome/NativeMessagingHosts"), &installed_nmh)?;
+    }
+    if args.chromium {
+        write_manifest(cfg_home.join("chromium/NativeMessagingHosts"), &installed_nmh)?;
+    }
+    if args.flatpak {
+        let fp_bin_dir = home.join(".var/app/com.google.Chrome/data/bin");
+        fs::create_dir_all(&fp_bin_dir)?;
+        let fp_nmh = fp_bin_dir.join("passage-nmh");
+        if installed_nmh.is_file() {
+            fs::copy(&installed_nmh, &fp_nmh)?;
+        }
+        write_manifest(home.join(".var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts"), &fp_nmh)?;
+        println!("For Flatpak Chrome, grant narrow socket access only:");
+        println!("  flatpak override --user --filesystem=xdg-run/passage:rw com.google.Chrome");
+    }
+
+    let passage_bin = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/local/bin/passage"));
+    let unit_dir = cfg_home.join("systemd/user");
+    fs::create_dir_all(&unit_dir)?;
+    let _ = set_mode_700(&unit_dir);
+    let unit_path = unit_dir.join("passage-agent.service");
+    let unit_body = format!(
+        "[Unit]\n\
+Description=Passage Passkey Agent (Native Messaging + XDG Credentials Portal)\n\
+After=graphical-session.target\n\
+\n\
+[Service]\n\
+Type=simple\n\
+ExecStart={} agent --dbus\n\
+Restart=on-failure\n\
+RestartSec=2\n\
+\n\
+[Install]\n\
+WantedBy=graphical-session.target\n",
+        passage_bin.display()
+    );
+    fs::write(&unit_path, unit_body)?;
+    println!("Wrote user unit: {}", unit_path.display());
+    println!("Enable with:");
+    println!("  systemctl --user daemon-reload && systemctl --user enable --now passage-agent.service");
+    Ok(())
+}
+
+fn build_verifier(uv: FidoUvMode, polkit_action: String, no_notify: bool, uv_cmd: Option<String>) -> Result<RuntimeVerifier> {
+    match uv {
+        FidoUvMode::Polkit => Ok(RuntimeVerifier::Polkit(PolkitVerifier { action_id: polkit_action, notify_context: !no_notify })),
+        FidoUvMode::Command => {
+            let raw = uv_cmd.ok_or_else(|| CliError::msg("Error: --uv command requires --uv-cmd <PROGRAM>"))?;
+            let mut parts = raw.split_whitespace();
+            let program = parts.next().ok_or_else(|| CliError::msg("Error: --uv-cmd cannot be empty"))?.to_string();
+            let cmd_args = parts.map(ToString::to_string).collect();
+            Ok(RuntimeVerifier::Command(CommandVerifier { program, args: cmd_args, grants_uv: true }))
+        }
+        FidoUvMode::Auto => {
+            eprintln!("warning: running passage passkey daemon with --uv auto (for automated testing only)");
+            Ok(RuntimeVerifier::Auto(AutoApproveVerifier { user_verified: true }))
+        }
+    }
+}
+
 fn cmd_fido_daemon(config: &Config, args: FidoDaemonArgs) -> Result<()> {
     #[cfg(not(unix))]
     {
@@ -222,20 +445,7 @@ fn cmd_fido_daemon(config: &Config, args: FidoDaemonArgs) -> Result<()> {
         let mut backend = StorePasskeyBackend::open(config.clone(), args.index_file, args.auto_push, false)?;
         let _ = backend.refresh_index();
 
-        let verifier = match args.uv {
-            FidoUvMode::Polkit => RuntimeVerifier::Polkit(PolkitVerifier { action_id: args.polkit_action, notify_context: !args.no_notify }),
-            FidoUvMode::Command => {
-                let raw = args.uv_cmd.ok_or_else(|| CliError::msg("Error: --uv command requires --uv-cmd <PROGRAM>"))?;
-                let mut parts = raw.split_whitespace();
-                let program = parts.next().ok_or_else(|| CliError::msg("Error: --uv-cmd cannot be empty"))?.to_string();
-                let cmd_args = parts.map(ToString::to_string).collect();
-                RuntimeVerifier::Command(CommandVerifier { program, args: cmd_args, grants_uv: true })
-            }
-            FidoUvMode::Auto => {
-                eprintln!("warning: running passage fido daemon with --uv auto (for automated testing only)");
-                RuntimeVerifier::Auto(AutoApproveVerifier { user_verified: true })
-            }
-        };
+        let verifier = build_verifier(args.uv, args.polkit_action, args.no_notify, args.uv_cmd)?;
 
         let mut auth = Ctap2Authenticator::new(backend, verifier);
         if args.direct_uhid {

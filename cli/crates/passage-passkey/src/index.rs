@@ -66,13 +66,16 @@ pub struct PasskeyIndex {
     pub passkeys: BTreeMap<String, PasskeyIndexEntry>,
     #[serde(default)]
     pub non_passkeys: BTreeMap<String, (u64, u32)>,
+    /// Credential IDs (base64url) reported as unknown/deleted by relying parties (WebAuthn Signal API).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale_credential_ids: Vec<String>,
 }
 
 impl PasskeyIndex {
     pub const CURRENT_VERSION: u32 = 1;
 
     pub fn new() -> Self {
-        Self { version: Self::CURRENT_VERSION, passkeys: BTreeMap::new(), non_passkeys: BTreeMap::new() }
+        Self { version: Self::CURRENT_VERSION, passkeys: BTreeMap::new(), non_passkeys: BTreeMap::new(), stale_credential_ids: Vec::new() }
     }
 
     pub fn load(path: &Path) -> Result<Self, PasskeyError> {
@@ -133,12 +136,15 @@ impl PasskeyIndex {
         self.non_passkeys.retain(|k, _| live_paths.contains(k));
     }
 
-    /// Finds passkeys matching an exact `relying_party` (case-insensitive) and optional `allow_list`.
+    /// Finds non-stale passkeys matching an exact `relying_party` (case-insensitive) and optional `allow_list`.
     pub fn find_by_rp(&self, relying_party: &str, allow_list: &[Vec<u8>]) -> Vec<&PasskeyIndexEntry> {
         let rp_lower = relying_party.to_ascii_lowercase();
         self.passkeys
             .values()
             .filter(|entry| {
+                if self.is_stale(&entry.credential_id_b64) {
+                    return false;
+                }
                 if entry.relying_party.to_ascii_lowercase() != rp_lower {
                     return false;
                 }
@@ -148,6 +154,56 @@ impl PasskeyIndex {
                 entry.credential_id().is_some_and(|cid| allow_list.iter().any(|allowed| allowed == &cid))
             })
             .collect()
+    }
+
+    pub fn is_stale(&self, credential_id_b64: &str) -> bool {
+        self.stale_credential_ids.iter().any(|id| id == credential_id_b64)
+    }
+
+    /// Signal API: site reported this credential ID is no longer known.
+    pub fn mark_unknown(&mut self, relying_party: &str, credential_id: &[u8]) -> bool {
+        let cid_b64 = crate::b64url_encode(credential_id);
+        let rp_lower = relying_party.to_ascii_lowercase();
+        let belongs = self.passkeys.values().any(|e| e.relying_party.to_ascii_lowercase() == rp_lower && e.credential_id_b64 == cid_b64);
+        if belongs && !self.stale_credential_ids.contains(&cid_b64) {
+            self.stale_credential_ids.push(cid_b64);
+            return true;
+        }
+        false
+    }
+
+    /// Signal API: complete list of credentials accepted by the site for `(rpId, userHandle)`.
+    pub fn mark_accepted(&mut self, relying_party: &str, user_handle: &[u8], accepted: &[Vec<u8>]) -> bool {
+        let rp_lower = relying_party.to_ascii_lowercase();
+        let uh_b64 = crate::b64url_encode(user_handle);
+        let accepted_b64: std::collections::HashSet<String> = accepted.iter().map(|id| crate::b64url_encode(id)).collect();
+        let before = self.stale_credential_ids.clone();
+
+        self.stale_credential_ids.retain(|id| !accepted_b64.contains(id));
+        for entry in self.passkeys.values() {
+            if entry.relying_party.to_ascii_lowercase() == rp_lower
+                && entry.user_handle_b64 == uh_b64
+                && !accepted_b64.contains(&entry.credential_id_b64)
+                && !self.stale_credential_ids.contains(&entry.credential_id_b64)
+            {
+                self.stale_credential_ids.push(entry.credential_id_b64.clone());
+            }
+        }
+        self.stale_credential_ids != before
+    }
+
+    /// Signal API: site updated the user's username/displayName.
+    pub fn rename_user(&mut self, relying_party: &str, user_handle: &[u8], new_name: &str) -> bool {
+        let rp_lower = relying_party.to_ascii_lowercase();
+        let uh_b64 = crate::b64url_encode(user_handle);
+        let mut changed = false;
+        for entry in self.passkeys.values_mut() {
+            if entry.relying_party.to_ascii_lowercase() == rp_lower && entry.user_handle_b64 == uh_b64 && entry.user_name != new_name {
+                entry.user_name = new_name.to_string();
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Checks whether any indexed passkey for `relying_party` matches `exclude_list`.
