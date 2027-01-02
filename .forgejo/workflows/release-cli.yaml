@@ -23,6 +23,8 @@ env:
   ZIG_WHEEL_SHA256: 97079827064a7492cce5541ceb438ae8003ce1e54e399676da2d62fb7a5dc08b
   ZIGBUILD_VERSION: "0.24.0"
   CARGO_XWIN_VERSION: "0.23.1"
+  NFPM_VERSION: "2.45.0"
+  NFPM_SHA256: "940f0c3ba8e2c9cc5669026a1c0c20453403b9c32ea4c66fd25426bcbe605a84"
 
 jobs:
   ensure-release:
@@ -125,7 +127,7 @@ jobs:
           REPO_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$CARGO_HOME" /tmp/zig /tmp/zigbuild dist
+          mkdir -p "$CARGO_HOME" /tmp/zig /tmp/zigbuild /tmp/nfpm dist
           lock_key="$(sha256sum cli/Cargo.lock | cut -c1-16)"
           curl -fsS --max-time 15 "${CI_CACHE_URL}/cargo-home/${lock_key}.tar.zst" | tar --zstd -xf - -C "$CARGO_HOME" 2>/dev/null || true
 
@@ -133,13 +135,19 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends musl-tools xz-utils python3 >/dev/null
 
+          curl -fsSL -o /tmp/nfpm.tar.gz \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "${NFPM_SHA256}  /tmp/nfpm.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/nfpm.tar.gz -C /tmp/nfpm nfpm
+          chmod 0755 /tmp/nfpm/nfpm
+
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
           curl -fsSL -o /tmp/zig.whl "$ZIG_WHEEL"
           echo "$ZIG_WHEEL_SHA256  /tmp/zig.whl" | sha256sum -c -
           python3 -m zipfile -e /tmp/zig.whl /tmp/zig
           chmod 0755 /tmp/zig/ziglang/zig
           RUSTC_WRAPPER="" cargo install --locked --version "$ZIGBUILD_VERSION" --root /tmp/zigbuild cargo-zigbuild
-          export PATH="/tmp/zig/ziglang:/tmp/zigbuild/bin:$PATH"
+          export PATH="/tmp/nfpm:/tmp/zig/ziglang:/tmp/zigbuild/bin:$PATH"
 
           (
             cd cli
@@ -151,6 +159,10 @@ jobs:
 
           NATIVE_BIN="cli/target/x86_64-unknown-linux-musl/release/passage"
           for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            case "$target" in
+              x86_64-unknown-linux-musl) nfpm_arch="amd64" ;;
+              aarch64-unknown-linux-musl) nfpm_arch="arm64" ;;
+            esac
             stage="passage-${VERSION}-${target}"
             rm -rf "$stage"
             mkdir -p "$stage/completions" "$stage/man" "$stage/packaging/linux" "$stage/browser-ext"
@@ -165,11 +177,22 @@ jobs:
             "$NATIVE_BIN" completions fish > "$stage/completions/passage.fish"
             "$NATIVE_BIN" mangen "$stage/man"
             tar -cJf "dist/${stage}.tar.xz" "$stage"
+            PASSAGE_VERSION="$VERSION" \
+              NFPM_ARCH="$nfpm_arch" \
+              BIN_DIR="$PWD/cli/target/${target}/release" \
+              COMPLETIONS_DIR="$PWD/$stage/completions" \
+              MAN_DIR="$PWD/$stage/man" \
+              OUT_DIR="$PWD/dist" \
+              bash scripts/build-linux-pkg.sh
           done
 
           ls -lh dist/
           curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
-          bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/passage-*.tar.xz
+          bash /tmp/forgejo-release-asset.sh upload "$TAG" \
+            dist/passage-*.tar.xz \
+            dist/passage-*.rpm \
+            dist/passage_*.deb \
+            dist/passage-*.pkg.tar.zst
 
   build-macos:
     name: Build macOS (arm64 & x86_64)
@@ -321,12 +344,18 @@ jobs:
           bash /tmp/forgejo-release-asset.sh download "$TAG" dist \
             "passage-${VERSION}-x86_64-unknown-linux-musl.tar.xz" \
             "passage-${VERSION}-aarch64-unknown-linux-musl.tar.xz" \
+            "passage-${VERSION}-1.x86_64.rpm" \
+            "passage-${VERSION}-1.aarch64.rpm" \
+            "passage_${VERSION}-1_amd64.deb" \
+            "passage_${VERSION}-1_arm64.deb" \
+            "passage-${VERSION}-1-x86_64.pkg.tar.zst" \
+            "passage-${VERSION}-1-aarch64.pkg.tar.zst" \
             "passage-${VERSION}-aarch64-apple-darwin.tar.xz" \
             "passage-${VERSION}-x86_64-apple-darwin.tar.xz" \
             "passage-${VERSION}-x86_64-pc-windows-msvc.zip" \
             "passage-${VERSION}-aarch64-pc-windows-msvc.zip"
           rm -f dist/SHA256SUMS
-          (cd dist && sha256sum passage-* > SHA256SUMS)
+          (cd dist && sha256sum passage-* passage_* > SHA256SUMS)
           cat dist/SHA256SUMS
           bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/SHA256SUMS
 
