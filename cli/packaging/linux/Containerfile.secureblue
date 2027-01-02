@@ -1,0 +1,25 @@
+# Example Containerfile layering Passage + Linux passkey daemons onto a secureblue / Fedora Atomic bootc image.
+# Build from the repository root after running `mise run build` (or substitute a release tarball):
+#   podman build -f cli/packaging/linux/Containerfile.secureblue -t localhost/secureblue-passage .
+
+ARG BASE_IMAGE=ghcr.io/secureblue/silverblue-main-hardened:latest
+FROM ${BASE_IMAGE}
+
+COPY cli/target/release/passage /usr/bin/passage
+COPY cli/target/release/passage-uhid-broker /usr/bin/passage-uhid-broker
+COPY cli/target/release/passage-nmh /usr/bin/passage-nmh
+COPY browser-ext/ /usr/share/passage/browser-ext/
+
+COPY cli/packaging/linux/passage-uhid.conf /usr/lib/modules-load.d/passage-uhid.conf
+COPY cli/packaging/linux/de.convexio.passage.policy /usr/share/polkit-1/actions/de.convexio.passage.policy
+COPY cli/packaging/linux/passage-credentials.portal /usr/share/xdg-desktop-portal/portals/passage-credentials.portal
+COPY cli/packaging/linux/de.convexio.Passage.Credentials.service /usr/share/dbus-1/services/de.convexio.Passage.Credentials.service
+
+COPY cli/packaging/linux/passage-uhid-broker.service /usr/lib/systemd/system/passage-uhid-broker.service
+
+RUN chmod 0755 /usr/bin/passage /usr/bin/passage-uhid-broker /usr/bin/passage-nmh && \
+    sed -i 's|/usr/local/bin/passage-uhid-broker|/usr/bin/passage-uhid-broker|g' \
+      /usr/lib/systemd/system/passage-uhid-broker.service && \
+    sed -i 's|/usr/local/bin/passage|/usr/bin/passage|g' \
+      /usr/share/dbus-1/services/de.convexio.Passage.Credentials.service && \
+    systemctl enable passage-uhid-broker.service

@@ -39,7 +39,7 @@ passage browser install --trivalent --extension-id <id>
 - `browser-ext/`: pure-JS MV3 Trivalent/Chrome passkey extension (zero WASM/JIT) talking to `passage-nmh`.
 - `cli/`: Rust workspace (`passage-age`, `passage-passkey`, `passage-fido` + `passage-uhid-broker` + `passage-nmh`, `passage-protocol`, `passage-cli`, `passage-relay`).
 - `Dockerfile.relay`: static distroless container image for self-hosting `passage-relay`.
-- `docs/`: the website (GitHub Pages): privacy policy and support.
+- `docs/`: the website (GitHub Pages) and [Linux passkeys guide](docs/linux-passkeys.md).
 - `AppStore/`: App Store metadata and review notes.
 
 ## Development
