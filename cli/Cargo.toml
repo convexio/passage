@@ -58,6 +58,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 walkdir = "2"
 x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+zbus = { version = "6", default-features = false, features = ["tokio", "service"] }
 zeroize = { version = "1.8", features = ["derive"] }
 
 [profile.dev.package."*"]

@@ -1,0 +1,16 @@
+# Unprivileged user-session Passage Passkey Agent (Native Messaging socket + XDG Credentials Portal D-Bus).
+# Install to: ~/.config/systemd/user/passage-agent.service
+# Enable with: systemctl --user daemon-reload && systemctl --user enable --now passage-agent.service
+
+[Unit]
+Description=Passage Passkey Agent (Native Messaging + XDG Credentials Portal)
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/passage agent --dbus
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

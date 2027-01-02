@@ -5,18 +5,29 @@ publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "CTAP2.1/CTAPHID virtual FIDO2 passkey authenticator and hardened Linux /dev/uhid broker for Passage"
+description = "CTAP2.1/CTAPHID virtual FIDO2 passkey authenticator, hardened Linux /dev/uhid broker, Native Messaging bridge, and XDG Credentials Portal backend for Passage"
 
 [[bin]]
 name = "passage-uhid-broker"
 path = "src/bin/passage_uhid_broker.rs"
+
+[[bin]]
+name = "passage-nmh"
+path = "src/bin/passage_nmh.rs"
 
 [dependencies]
 ciborium = { workspace = true }
 clap = { workspace = true }
 passage-passkey = { path = "../passage-passkey" }
 rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+tokio = { workspace = true }
+zbus = { workspace = true }

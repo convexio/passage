@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Passage Passkeys",
+  "version": "0.3.1",
+  "description": "Use and create WebAuthn passkeys stored in your age-encrypted Passage vault (pure JS, zero WASM/JIT for Trivalent & Chrome).",
+  "permissions": ["nativeMessaging"],
+  "host_permissions": ["https://*/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Passage Passkeys",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost/*"],
+      "js": ["content-bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED",
+      "all_frames": true
+    },
+    {
+      "matches": ["https://*/*", "http://localhost/*"],
+      "js": ["content-main.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    }
+  ]
+}

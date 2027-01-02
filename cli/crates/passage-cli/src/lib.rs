@@ -99,6 +99,8 @@ pub fn run_with_args(raw_args: Vec<String>) -> Result<()> {
         Commands::Pair(args) => remote::cmd_pair(&config, args),
         Commands::Passkey { action } => commands::fido::cmd_passkey(&config, action),
         Commands::Fido { action } => commands::fido::cmd_fido(&config, action),
+        Commands::Agent(args) => commands::fido::cmd_agent(&config, args),
+        Commands::Browser { action } => commands::fido::cmd_browser(action),
         Commands::Stores { .. }
         | Commands::Completions { .. }
         | Commands::Complete { .. }

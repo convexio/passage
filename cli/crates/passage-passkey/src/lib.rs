@@ -16,7 +16,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use p256::ecdsa::signature::{Signer, Verifier};
 use p256::ecdsa::{DerSignature, SigningKey, VerifyingKey};
-use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
+use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -222,6 +222,11 @@ impl Passkey {
 
     pub fn verifying_key(&self) -> VerifyingKey {
         *self.private_key.verifying_key()
+    }
+
+    /// SubjectPublicKeyInfo (SPKI) DER bytes for WebAuthn Level 3 `response.publicKey`.
+    pub fn spki_der_bytes(&self) -> Result<Vec<u8>, PasskeyError> {
+        self.private_key.verifying_key().to_public_key_der().map(|doc| doc.as_bytes().to_vec()).map_err(|e| PasskeyError::Crypto(e.to_string()))
     }
 
     fn flags_byte(&self, user_present: bool, user_verified: bool) -> u8 {

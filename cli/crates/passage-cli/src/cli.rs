@@ -163,6 +163,15 @@ pub enum Commands {
         action: FidoCommand,
     },
 
+    /// Unified passkey agent daemon (Native Messaging socket + XDG Credentials Portal D-Bus)
+    Agent(AgentArgs),
+
+    /// Install Native Messaging host (`passage-nmh`) and manifests for Trivalent / Chrome / Chromium
+    Browser {
+        #[command(subcommand)]
+        action: BrowserCommand,
+    },
+
     /// Generate shell completions
     Completions {
         /// Target shell
@@ -596,6 +605,83 @@ pub struct FidoInstallArgs {
     pub passage_bin: Option<std::path::PathBuf>,
 }
 
+#[derive(Debug, Args)]
+pub struct AgentArgs {
+    /// Path to the Unix stream socket for `passage-nmh` (defaults to `$XDG_RUNTIME_DIR/passage/agent.sock`)
+    #[arg(long = "socket")]
+    pub socket: Option<std::path::PathBuf>,
+
+    /// Disable the Native Messaging Unix socket listener (run D-Bus portal only)
+    #[arg(long = "no-socket")]
+    pub no_socket: bool,
+
+    /// Also serve `org.freedesktop.handler.portal.experimental.Credential` and
+    /// `org.freedesktop.portal.experimental.Credential` on the session D-Bus
+    #[arg(long = "dbus")]
+    pub dbus: bool,
+
+    /// D-Bus well-known bus name to claim when `--dbus` is enabled
+    #[arg(long = "dbus-name", default_value = "de.convexio.Passage.Credentials")]
+    pub dbus_name: String,
+
+    /// User verification mode
+    #[arg(long = "uv", value_enum, default_value_t = FidoUvMode::Polkit)]
+    pub uv: FidoUvMode,
+
+    /// Polkit action ID for `--uv polkit`
+    #[arg(long = "polkit-action", default_value = "de.convexio.passage.passkey.use")]
+    pub polkit_action: String,
+
+    /// Disable desktop context notifications (`notify-send`) before Polkit prompts
+    #[arg(long = "no-notify")]
+    pub no_notify: bool,
+
+    /// External command executed for `--uv command`
+    #[arg(long = "uv-cmd")]
+    pub uv_cmd: Option<String>,
+
+    /// Automatically run `git push` after saving a newly registered passkey
+    #[arg(long = "auto-push")]
+    pub auto_push: bool,
+
+    /// Custom passkey metadata index file path
+    #[arg(long = "index-file")]
+    pub index_file: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BrowserCommand {
+    /// Install `passage-nmh` and Native Messaging host manifests for Trivalent / Chrome / Chromium
+    Install(BrowserInstallArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct BrowserInstallArgs {
+    /// Install Native Messaging manifest for Trivalent (`~/.config/trivalent/NativeMessagingHosts`)
+    #[arg(long = "trivalent")]
+    pub trivalent: bool,
+
+    /// Install Native Messaging manifest for Google Chrome (`~/.config/google-chrome/NativeMessagingHosts`)
+    #[arg(long = "chrome")]
+    pub chrome: bool,
+
+    /// Install Native Messaging manifest for Chromium (`~/.config/chromium/NativeMessagingHosts`)
+    #[arg(long = "chromium")]
+    pub chromium: bool,
+
+    /// Install Native Messaging manifest + static bridge for Flatpak Google Chrome (`com.google.Chrome`)
+    #[arg(long = "flatpak")]
+    pub flatpak: bool,
+
+    /// Allowed Chrome/Trivalent extension ID(s) placed in `allowed_origins` (repeatable)
+    #[arg(long = "extension-id", required = true)]
+    pub extension_ids: Vec<String>,
+
+    /// Path to compiled `passage-nmh` binary to copy (defaults to sibling of current `passage` executable)
+    #[arg(long = "nmh-bin")]
+    pub nmh_bin: Option<std::path::PathBuf>,
+}
+
 const KNOWN_SUBCOMMANDS: &[&str] = &[
     "show",
     "ls",
@@ -626,6 +712,8 @@ const KNOWN_SUBCOMMANDS: &[&str] = &[
     "pair",
     "passkey",
     "fido",
+    "agent",
+    "browser",
     "completions",
     "version",
     "help",
