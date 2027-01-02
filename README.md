@@ -21,6 +21,8 @@ passage ask prod/db                # fetch a one-time secret on an unconfigured 
 passage ask --otp github           # fetch a one-time TOTP code via QR
 passage audit                      # offline hygiene audit (add --breach or --offline <hibp.txt>)
 passage recipients revoke <key>    # offboard a key, re-encrypt affected entries & list rotations
+passage passkey ls                 # list ES256 passkeys stored in the store
+passage fido daemon                # virtual FIDO2/CTAP2 authenticator for Linux (Trivalent/Chrome via /dev/uhid)
 ```
 
 ## Layout
@@ -32,7 +34,7 @@ passage recipients revoke <key>    # offboard a key, re-encrypt affected entries
   - `GitSync`: libgit2 (vendored upstream, built with SwiftPM): clone, fetch, fast-forward pull.
   - `RemoteTransfer`: post-quantum X-Wing + QR-PSK end-to-end encrypted remote secret transfer and pairing client.
 - `App/`, `AutoFill/`, `Controls/`, `Shared/`: the SwiftUI app and its extensions.
-- `cli/`: Rust workspace (`passage-age`, `passage-protocol`, `passage-cli`, `passage-relay`).
+- `cli/`: Rust workspace (`passage-age`, `passage-passkey`, `passage-fido` + `passage-uhid-broker`, `passage-protocol`, `passage-cli`, `passage-relay`).
 - `Dockerfile.relay`: static distroless container image for self-hosting `passage-relay`.
 - `docs/`: the website (GitHub Pages): privacy policy and support.
 - `AppStore/`: App Store metadata and review notes.

@@ -25,6 +25,8 @@ clap_mangen = { workspace = true }
 hmac = { workspace = true }
 hostname = { workspace = true }
 passage-age = { path = "../passage-age" }
+passage-fido = { path = "../passage-fido" }
+passage-passkey = { path = "../passage-passkey" }
 passage-protocol = { path = "../passage-protocol" }
 qrcode = { workspace = true }
 rand = { workspace = true }
@@ -47,4 +49,6 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+ciborium = { workspace = true }
 passage-relay = { path = "../passage-relay" }
+sha2 = { workspace = true }

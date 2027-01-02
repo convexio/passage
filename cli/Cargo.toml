@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/passage-age",
+    "crates/passage-passkey",
+    "crates/passage-fido",
     "crates/passage-protocol",
     "crates/passage-relay",
     "crates/passage-cli",
@@ -21,6 +23,7 @@ base64 = "0.22"
 bech32 = "0.11"
 chacha20poly1305 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+ciborium = "0.2"
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 clap_complete = "4"
 clap_mangen = "0.2"
@@ -30,7 +33,7 @@ hkdf = "0.12"
 hmac = "0.12"
 hostname = "0.4"
 ml-kem = { version = "0.2", features = ["deterministic"] }
-p256 = { version = "0.13", features = ["ecdh", "arithmetic"] }
+p256 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8", "pem", "arithmetic"] }
 qrcode = { version = "0.14", default-features = false }
 rand = "0.8"
 rayon = "1"

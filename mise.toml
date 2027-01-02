@@ -78,8 +78,8 @@ description = "Run Passage Rust CLI & relay workspace tests via cargo-nextest (u
 run = "cargo nextest run --manifest-path cli/Cargo.toml --locked --workspace"
 
 [tasks.build]
-description = "Build release Rust binaries (passage CLI and passage-relay)"
-run = "cargo build --manifest-path cli/Cargo.toml --locked --release -p passage-cli -p passage-relay"
+description = "Build release Rust binaries (passage CLI, passage-relay, and passage-uhid-broker)"
+run = "cargo build --manifest-path cli/Cargo.toml --locked --release -p passage-cli -p passage-relay -p passage-fido"
 
 [tasks.check]
 description = "Full local verification gate (docs, lint, and tests)"

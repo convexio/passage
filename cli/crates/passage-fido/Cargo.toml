@@ -1,0 +1,22 @@
+[package]
+name = "passage-fido"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CTAP2.1/CTAPHID virtual FIDO2 passkey authenticator and hardened Linux /dev/uhid broker for Passage"
+
+[[bin]]
+name = "passage-uhid-broker"
+path = "src/bin/passage_uhid_broker.rs"
+
+[dependencies]
+ciborium = { workspace = true }
+clap = { workspace = true }
+passage-passkey = { path = "../passage-passkey" }
+rand = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
