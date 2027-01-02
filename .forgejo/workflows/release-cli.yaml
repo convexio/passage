@@ -94,7 +94,7 @@ jobs:
           fi
 
           curl -fsSL "https://pkg.hf40.de/ops/ci-kit/raw/tag/v1/scripts/forgejo-release-asset.sh" -o /tmp/forgejo-release-asset.sh
-          bash /tmp/forgejo-release-asset.sh ensure "$tag" "Passage CLI ${version}"
+          bash /tmp/forgejo-release-asset.sh ensure "$tag" "Passage ${version} — CLI & Linux Passkeys"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "should_release=true" >> "$GITHUB_OUTPUT"
@@ -359,8 +359,32 @@ jobs:
           cat dist/SHA256SUMS
           bash /tmp/forgejo-release-asset.sh upload "$TAG" dist/SHA256SUMS
 
+          RELEASE_TITLE="Passage ${VERSION} — CLI & Linux Passkeys"
+          bash scripts/render-release-notes.sh "$TAG" > /tmp/RELEASE_NOTES.md
+
+          # Update the Forgejo Release title and curated release notes body.
+          api_base="${GITHUB_SERVER_URL%/}/api/v1/repos/${GITHUB_REPOSITORY}"
+          rel_id="$(curl -fsS -H "Authorization: token ${REPO_TOKEN}" "${api_base}/releases/tags/${TAG}" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+          patch_body="$(python3 - "$RELEASE_TITLE" /tmp/RELEASE_NOTES.md <<'PY'
+          import json, sys
+          print(json.dumps({
+              "name": sys.argv[1],
+              "body": open(sys.argv[2], encoding="utf-8").read(),
+          }))
+          PY
+          )"
+          curl -fsS -X PATCH \
+            -H "Authorization: token ${REPO_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "$patch_body" \
+            "${api_base}/releases/${rel_id}" >/dev/null
+
           if [ -n "${GITHUB_RELEASE_TOKEN:-}" ]; then
-            bash scripts/github-release-upload.sh "$TAG" dist/*
+            bash scripts/github-release-upload.sh \
+              --title "$RELEASE_TITLE" \
+              --notes-file /tmp/RELEASE_NOTES.md \
+              "$TAG" dist/*
             bash scripts/update-homebrew-tap.sh "$VERSION" dist/SHA256SUMS
           else
             echo "GH_RELEASE_TOKEN not configured; Forgejo Release is published, skipping GitHub Release & Homebrew tap update."

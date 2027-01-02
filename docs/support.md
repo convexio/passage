@@ -19,9 +19,9 @@ Passage is a native iOS, iPadOS, and macOS app — plus a cross-platform Rust CL
 
 4. **Start fresh:** connect an empty repository and choose *Set Up This Store*. Keep the recovery key it shows; it's the only way back in if you lose this device.
 
-## CLI (`passage`)
+## CLI & Linux Passkeys (`passage`)
 
-Install on macOS or Linux via Homebrew (or download static binaries from [GitHub Releases](https://github.com/convexio/passage/releases)):
+Install on macOS/Linux via Homebrew, or install zero-dependency native Linux packages (`.rpm` for `secureblue` / Fedora Atomic `rpm-ostree install` and `dnf`, `.deb`, `.pkg.tar.zst`) and static archives from [GitHub Releases](https://github.com/convexio/passage/releases):
 
 ```sh
 brew install convexio/tap/passage
@@ -30,7 +30,10 @@ passage pair                 # two-way QR pairing with Passage on iPhone/Mac
 passage ask prod/db          # Face ID–approved one-time secret transfer via QR
 passage audit                # offline hygiene check (add --breach or --offline <file>)
 passage recipients revoke …  # offboard a key, re-encrypt, and list entries to rotate
+passage passkey ls           # list synced ES256 passkeys in your store
 ```
+
+For GNOME, Trivalent, Chrome, and `secureblue` / Fedora Atomic passkey setup (extensionless `/dev/uhid`, Native Messaging + MV3 extension, and `credentialsd` / XDG Credentials Portal D-Bus), see the [Linux Passkeys Guide](/passage/linux-passkeys/).
 
 ## AutoFill
 
